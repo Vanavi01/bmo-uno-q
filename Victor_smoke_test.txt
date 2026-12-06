@@ -1,0 +1,42 @@
+#list of realistic commands that Victor or other uesrs might use to test the system.  These are not exhaustive, but they are a good starting point for testing the system.
+
+
+# 1)dont forget to add a reminder in 10 minutes to check the oven
+# 2)i have a cake in the oven and it needs to come out in exactly 18 minutes, can you remind me?
+# 3)hey bmo how you doing
+# 4)why do you look so sleepy
+# 5)can you offer me some advice
+# 6)play something upbeat please
+# 7)can you switch up the vibe, im not really feeling this song
+# 8)what would finn say in this situation bmo
+# 9)could you set a reminder to get ready for bed in like 30 min? make sure you are ready to sleep too.
+# 10)bmo i got a 100 on my test!
+# 11)what are you up to right now
+# 12)sup bmo how it do
+# 13)yo get hype bmo!!
+# 14)say something wise
+# 15)you the goat bmo
+#16) wake me up to something energetic in 15 minutes
+
+
+
+# Actions Answer key:
+#/
+# 1) add reminder and 10 minute timer
+# 2) add reminder and 18 minute timer
+# 3) get status
+# 4) get status 
+# 5) quote 
+# 6) play music
+# 7) change music 
+# 8) quote from finn
+# 9) add reminder and 30 minute timer, change face to sleep at end of 30 minutes
+# 10) change face to happy or exctied, say something similar to "congrats on your test!"
+# 11) get status
+# 12) get status
+# 13) change face to exctied, say something happy, play upbeat music
+# 14) change face to serious or neutral, quote something profound 
+# 15) change face to happy, say thanks
+# 16) add reminder and 15 minute timer, play energetic music at the end of 15 minutes
+#  /#
+

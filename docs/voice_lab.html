@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BMO voice lab</title>
+<style>
+ body{font-family:system-ui;background:#2a9d8f;color:#fff;margin:12px;max-width:640px}
+ select,textarea,input,button{font-size:16px;width:100%;box-sizing:border-box;margin:4px 0;padding:8px;border-radius:6px;border:0}
+ button{background:#fff;color:#145;font-weight:600}
+ .row{display:flex;gap:8px}.row>*{flex:1}
+ label{display:block;margin-top:10px;font-weight:600}
+ .box{background:#0004;padding:8px;border-radius:6px;font-size:14px}
+ .ko{outline:2px solid #ffd166}
+</style></head><body>
+<h3>BMO voice lab</h3>
+<div class="box">Measured from the reference clip: median pitch about 416 Hz (80% of the time 215-558 Hz),
+very sing-song (about 16 semitones of movement), pace about 2.5 words/s, muffled (nothing above ~3 kHz).
+In a browser, that usually means: <b>pitch near the top</b>, <b>rate about 0.85-1.0</b>.
+Voices differ per device, so try several and tell Claude what sounds closest.</div>
+
+<label>Voice filter</label>
+<div class="row">
+ <select id="filter"><option value="all">all voices</option><option value="ko" selected>Korean (ko)</option>
+  <option value="en">English (en)</option></select>
+ <button id="reload">Reload list</button>
+</div>
+<select id="voice" size="6"></select>
+
+<label>Language hint sent with the text</label>
+<select id="langmode">
+ <option value="voice">the voice's own language</option>
+ <option value="en-US">en-US (English text)</option>
+</select>
+
+<label>Pitch: <span id="pv"></span> (0-2)</label><input id="pitch" type="range" min="0" max="2" step="0.05" value="1.8">
+<label>Rate: <span id="rv"></span> (0.5-1.5)</label><input id="rate" type="range" min="0.5" max="1.5" step="0.05" value="0.9">
+<label>Volume</label><input id="vol" type="range" min="0" max="1" step="0.05" value="1">
+
+<label>Line to speak</label>
+<select id="preset"></select>
+<textarea id="text" rows="3">This is BMO!</textarea>
+<div class="row"><button id="speak">Speak</button><button id="stop">Stop</button></div>
+<div class="row"><button id="save">Save these settings</button><button id="show">Show saved settings</button></div>
+<pre id="out" class="box"></pre>
+
+<script>
+const LINES = ["This is BMO!", "I love you so much!", "Oh hello, what a wonderful surprise!",
+  "BMO solved the case!", "Goodbye!", "Who wants to play video games?", "Battery low! Shut downnn",
+  "Wow, a hundred! BMO is so proud of you!", "BMO doesn't know how to tell stories yet, but BMO can do other fun things!"];
+const $ = id => document.getElementById(id);
+LINES.forEach(l => { const o = document.createElement("option"); o.textContent = l; $("preset").append(o); });
+$("preset").onchange = () => $("text").value = $("preset").value;
+
+let voices = [];
+function loadVoices() {
+  voices = speechSynthesis.getVoices();
+  const f = $("filter").value, sel = $("voice");
+  sel.innerHTML = "";
+  voices.forEach((v, i) => {
+    if (f !== "all" && !v.lang.toLowerCase().startsWith(f)) return;
+    const o = document.createElement("option");
+    o.value = i; o.textContent = `${v.name} (${v.lang})${v.localService ? "" : " [online]"}`;
+    if (v.lang.toLowerCase().startsWith("ko")) o.className = "ko";
+    sel.append(o);
+  });
+  if (!sel.options.length) sel.innerHTML = "<option>(no voices match: try 'all' or Reload)</option>";
+  else sel.selectedIndex = 0;
+  const saved = JSON.parse(localStorage.getItem("bmoVoice") || "null");
+  if (saved) { [...sel.options].forEach((o, k) => { if (voices[o.value] && voices[o.value].name === saved.name) sel.selectedIndex = k; });
+    $("pitch").value = saved.pitch; $("rate").value = saved.rate; $("langmode").value = saved.langmode; }
+  upd();
+}
+function upd() { $("pv").textContent = $("pitch").value; $("rv").textContent = $("rate").value; }
+["pitch", "rate"].forEach(i => $(i).oninput = upd);
+$("filter").onchange = loadVoices; $("reload").onclick = loadVoices;
+speechSynthesis.onvoiceschanged = loadVoices; loadVoices();
+
+function current() {
+  const v = voices[$("voice").value];
+  return { name: v ? v.name : null, lang: v ? v.lang : null, pitch: +$("pitch").value, rate: +$("rate").value, langmode: $("langmode").value };
+}
+$("speak").onclick = () => {
+  speechSynthesis.cancel();
+  const c = current(), u = new SpeechSynthesisUtterance($("text").value);
+  const v = voices[$("voice").value];
+  if (v) u.voice = v;
+  u.lang = c.langmode === "voice" && v ? v.lang : "en-US";
+  u.pitch = c.pitch; u.rate = c.rate; u.volume = +$("vol").value;
+  speechSynthesis.speak(u);
+  $("out").textContent = JSON.stringify(c, null, 1);
+};
+$("stop").onclick = () => speechSynthesis.cancel();
+$("save").onclick = () => { localStorage.setItem("bmoVoice", JSON.stringify(current())); $("out").textContent = "saved:\n" + JSON.stringify(current(), null, 1); };
+$("show").onclick = () => $("out").textContent = localStorage.getItem("bmoVoice") || "nothing saved yet";
+</script></body></html>

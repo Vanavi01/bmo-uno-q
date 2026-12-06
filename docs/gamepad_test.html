@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BMO Joy-Con test + remap</title>
+<style>
+ body{font-family:system-ui;background:#2a9d8f;color:#fff;margin:12px}
+ pre{background:#0006;padding:8px;border-radius:6px;white-space:pre-wrap}
+ button{font-size:16px;padding:8px 12px;margin:3px}
+</style></head><body>
+<h3>BMO controller test</h3>
+<p>Connect the Joy-Con, then press any button. Press every control and watch which indices light up.</p>
+<pre id="info">waiting for a gamepad...</pre>
+<h4>Remap</h4>
+<div id="actions"></div>
+<pre id="map"></pre>
+<script>
+const ACTIONS = ["up","down","left","right","fire","pause"];
+let map = JSON.parse(localStorage.getItem("bmoMap") || "{}");
+let learning = null, seen = new Set();
+
+ACTIONS.forEach(a => {
+  const b = document.createElement("button");
+  b.textContent = "Set " + a;
+  b.onclick = () => { learning = a; seen = new Set(); b.textContent = "press a control for " + a + "..."; };
+  b.id = "b_" + a;
+  document.getElementById("actions").append(b);
+});
+const clr = document.createElement("button");
+clr.textContent = "Clear map"; clr.onclick = () => { map = {}; localStorage.removeItem("bmoMap"); };
+document.getElementById("actions").append(clr);
+
+function tick() {
+  const pad = [...navigator.getGamepads()].find(Boolean);
+  if (pad) {
+    const pressed = pad.buttons.map((b,i) => b.pressed ? "B"+i : null).filter(Boolean);
+    const axes = pad.axes.map((v,i) => i + ":" + v.toFixed(2)).join("  ");
+    document.getElementById("info").textContent =
+      pad.id + "\nmapping: '" + pad.mapping + "'\nbuttons: " + pad.buttons.length +
+      "\nPRESSED: " + (pressed.join(" ") || "-") + "\naxes: " + axes;
+    if (learning) {
+      let found = null;
+      pad.buttons.forEach((b,i) => { if (b.pressed) found = {type:"button", index:i}; });
+      pad.axes.forEach((v,i) => { if (Math.abs(v) > 0.7) found = {type:"axis", index:i, dir: Math.sign(v)}; });
+      if (found) {
+        map[learning] = found;
+        localStorage.setItem("bmoMap", JSON.stringify(map));
+        document.getElementById("b_" + learning).textContent = "Set " + learning;
+        learning = null;
+      }
+    }
+  }
+  document.getElementById("map").textContent = "saved map:\n" + JSON.stringify(map, null, 1);
+  requestAnimationFrame(tick);
+}
+tick();
+</script></body></html>

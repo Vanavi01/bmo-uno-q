@@ -1,0 +1,15 @@
+# Voice recordings and show audio: keep local, do not publish
+my_voice/
+*.wav
+*.mp3
+*.m4a
+*transcript*.txt
+
+# Runtime data and results
+bmo_data/
+results_*.json
+__pycache__/
+venv/
+
+# Private working notes (local IP, username); publish a README instead
+BMO_CHECKLIST.md

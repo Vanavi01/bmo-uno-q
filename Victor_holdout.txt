@@ -1,0 +1,50 @@
+#list of realistic commands that Victor or other uesrs might use to test the system.  These are not exhaustive, but they are a good starting point for testing the system.
+
+1)hey bbmo how are you
+2)what up bmo
+3)Can you set a tmer for 30 minutes pls
+4)I have smthn in the oven can you time 50 minutes
+5) i fogot my laundry can you remind in 10 to get my stuff from the dryer
+6) show me what you can do
+7) play smthn for me
+8) lets vibe out to something
+9) im trynna listen to some music could u play some
+10) im not really feelin it can you switch it up?
+11) how u doin
+12) speak to me bmo
+13) can you tel me a wuote
+14) play some msuic
+15) ho are you doing today?
+16) do you miss finn dn jake?
+17) dont look so sad bmo!
+18) are you as sleepy as i am right now
+19) get mad bmo!!!
+20) Wazz up!
+21) BMO I NEED UR HELP SET A TIMER FOR 5 MINUTES RIGHT NOW TO PLAY UBBEAT MUSIC 
+
+
+
+
+# Actions Answer key:
+#/
+1) status
+2) status
+3) set timer for 30 minutes
+4)set timer for 50 minutes
+5) set timer for 10 minutes
+6) list functions
+7) play music 
+8) play music
+9) play music 
+10) switch music 
+11) status
+12) status and reply 
+13) quote
+14) play music 
+15)status
+16)reply 
+17)set mood to happy
+18) set mood to sleepy
+19) set mood to angry
+20)status and reply 
+21) add reminder to set timer for 5 minutes and set mood to suprised (all caps signifies stress or rush)

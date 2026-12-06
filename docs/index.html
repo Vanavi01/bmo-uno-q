@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>BMO</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1b6f66">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+ html,body{margin:0;height:100%;background:#1b6f66;color:#fff;font-family:system-ui;overflow:hidden}
+ #app{display:flex;flex-direction:column;height:100%;max-width:720px;margin:auto}
+ #screen{flex:1;background:#8fe3cf;margin:10px;border-radius:18px;border:6px solid #0e3d38;position:relative;min-height:200px}
+ canvas{width:100%;height:100%;display:block;border-radius:12px}
+ #caption{position:absolute;left:8px;right:8px;bottom:6px;color:#0e3d38;font-weight:700;text-align:center;font-size:18px;min-height:24px}
+ #status{position:absolute;top:6px;left:10px;font-size:12px;color:#0e3d38}
+ #alert{display:none;position:absolute;inset:0;background:#ffd166dd;color:#5a2d00;border-radius:12px;align-items:center;justify-content:center;flex-direction:column;font-size:26px;font-weight:800;text-align:center}
+ #controls{padding:0 10px 10px}
+ #row{display:flex;gap:6px}
+ input,button{font-size:16px;padding:10px;border-radius:10px;border:0}
+ input{flex:1;min-width:0}
+ button{background:#fff;color:#0e3d38;font-weight:700}
+ button.small{padding:6px 10px;font-size:13px;margin:6px 4px 0 0;background:#ffffff99}
+ #log{height:64px;overflow:auto;font-size:12px;background:#0003;border-radius:8px;margin-top:6px;padding:4px 6px}
+ #wake{position:fixed;inset:0;background:#1b6f66;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:9;font-size:20px}
+ #wake input{flex:none;width:200px;text-align:center}
+</style></head><body>
+<div id="wake">
+  <div style="font-size:28px;font-weight:800">BMO</div>
+  <div>Your name (the MQTT topic uses it):</div>
+  <input id="name" placeholder="first name" autocapitalize="none">
+  <button id="start">Wake BMO</button>
+  <div style="font-size:13px;max-width:300px;text-align:center">Tap once so the browser lets BMO talk and play music.</div>
+</div>
+<div id="app">
+  <div id="screen"><canvas id="cv"></canvas><div id="status">connecting...</div><div id="caption"></div>
+    <div id="alert"><div id="alerttext">Reminder!</div><button id="done" style="margin-top:14px">Done</button></div></div>
+  <div id="controls">
+    <div id="row"><input id="cmd" placeholder="Tell BMO something..." enterkeypress><button id="send">Send</button><button id="mic">Mic</button></div>
+    <button class="small" data-c="/status">/status</button><button class="small" data-c="/reminders">/reminders</button>
+    <button class="small" id="stopmusic">Stop music</button><button class="small" id="stopspeak">Hush</button>
+    <div id="log"></div>
+  </div>
+</div>
+<script src="mqtt.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const BROKER = "wss://test.mosquitto.org:8081";   // 8081 = TLS websockets (works from https pages)
+let NAME = "", client = null, S = {}, first = true, lastSeen = 0, offlineSpoke = false, talking = false;
+const log = t => { const d = $("log"); d.innerHTML += `<div>${t}</div>`; d.scrollTop = d.scrollHeight; };
+
+// ------------------------------------------------------------------ start / connect
+$("name").value = localStorage.getItem("bmoName") || "";
+$("start").onclick = async () => {
+  NAME = $("name").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  if (!NAME) { $("name").focus(); return; }
+  localStorage.setItem("bmoName", NAME);
+  $("wake").style.display = "none";
+  audio();                                           // unlock audio on this user gesture
+  speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+  try { await navigator.wakeLock.request("screen"); } catch (e) {}
+  connect();
+};
+function connect() {
+  client = mqtt.connect(BROKER, { reconnectPeriod: 2000, clientId: "bmo-phone-" + Math.random().toString(16).slice(2, 8) });
+  client.on("connect", () => { $("status").textContent = "connected, waiting for BMO...";
+    client.subscribe([`ME193/q/${NAME}/state`, `ME193/q/${NAME}/event`, NAME]); });
+  client.on("reconnect", () => $("status").textContent = "reconnecting...");
+  client.on("offline", () => $("status").textContent = "broker offline");
+  client.on("message", (topic, payload) => {
+    const text = payload.toString();
+    if (topic.endsWith("/state")) { try { onState(JSON.parse(text)); } catch (e) {} }
+    else if (topic.endsWith("/event")) onEvent(text);
+    else { log("BMO: " + text); }
+  });
+}
+const send = t => { if (t && client) { client.publish(`ME193/q/${NAME}/cmd`, t); log("you: " + t); } };
+
+// ------------------------------------------------------------------ state from the Q
+function onState(s) {
+  lastSeen = Date.now();
+  if (first) { S = s; first = false; render(s); return; }     // don't replay stale retained speech/music
+  if (s.say_seq > (S.say_seq || 0) && s.say) { speak(s.say); $("caption").textContent = s.say; }
+  if (s.music_seq > (S.music_seq || 0) && s.music) playVibe(s.music);
+  if (s.online === false && S.online !== false && !offlineSpoke) { offlineSpoke = true; speak("Battery low! Shut downnn"); }
+  if (s.online) offlineSpoke = false;
+  S = s; render(s);
+}
+function render(s) {
+  $("status").textContent = s.online === false ? "BMO is offline" : `${s.doing || ""}${s.llm_ready ? "" : " (warming up)"}`;
+  $("alert").style.display = s.mode === "alert" ? "flex" : "none";
+  if (s.mode === "alert") $("alerttext").textContent = s.doing || "Reminder!";
+}
+function onEvent(text) {
+  log("event: " + text);
+  try { const e = JSON.parse(text); if (e.type === "reminder_due") beep(); } catch (e) {}
+}
+setInterval(() => { if (!first && Date.now() - lastSeen > 100000) { S.online = false; $("status").textContent = "no word from BMO..."; } }, 5000);
+
+// ------------------------------------------------------------------ controls
+$("send").onclick = () => { send($("cmd").value.trim()); $("cmd").value = ""; };
+$("cmd").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
+document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => send(b.dataset.c));
+$("done").onclick = () => send("done");
+$("stopmusic").onclick = stopMusic; $("stopspeak").onclick = () => speechSynthesis.cancel();
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+$("mic").onclick = () => {
+  if (!SR) { log("speech recognition not available here (needs Chrome on Android, or https)"); return; }
+  const r = new SR(); r.lang = "en-US"; r.interimResults = false;
+  r.onresult = e => send(e.results[0][0].transcript);
+  r.onerror = e => log("mic: " + e.error);
+  r.start(); $("mic").textContent = "...";
+  r.onend = () => $("mic").textContent = "Mic";
+};
+
+// ------------------------------------------------------------------ speech (uses voice lab settings)
+function speak(text) {
+  speechSynthesis.cancel();
+  const cfg = JSON.parse(localStorage.getItem("bmoVoice") || "{}");
+  const u = new SpeechSynthesisUtterance(text);
+  const v = speechSynthesis.getVoices().find(v => v.name === cfg.name);
+  if (v) u.voice = v;
+  u.lang = cfg.langmode === "en-US" || !v ? "en-US" : v.lang;
+  u.pitch = cfg.pitch ?? 1.6; u.rate = cfg.rate ?? 0.95;
+  u.onstart = () => talking = true; u.onend = u.onerror = () => talking = false;
+  speechSynthesis.speak(u);
+}
+
+// ------------------------------------------------------------------ music: generated chiptune (no audio files, BMO "made" it)
+let ac = null, master = null, seqTimer = null, vibe = null;
+function audio() {
+  if (ac) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  master = ac.createGain(); master.gain.value = 0.12;
+  const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;   // BMO's muffled top end
+  master.connect(lp); lp.connect(ac.destination);
+}
+const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+function tone(freq, t, dur, type, gain) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+}
+const VIBES = {
+  chill:     { bpm: 72,  wave: "triangle", scale: [57, 60, 62, 64, 67], steps: 2, bass: 45, bassWave: "sine" },
+  energetic: { bpm: 156, wave: "square",   scale: [60, 62, 64, 67, 69], steps: 4, bass: 48, bassWave: "triangle" },
+  default:   { bpm: 108, wave: "square",   scale: [60, 63, 65, 67, 70], steps: 2, bass: 48, bassWave: "triangle" },
+};
+function playVibe(name) {
+  audio(); if (ac.state === "suspended") ac.resume();
+  if (name === "next") name = Object.keys(VIBES).filter(k => k !== vibe)[Math.floor(Math.random() * 2)];
+  if (!VIBES[name]) name = "default";
+  stopMusic(); vibe = name;
+  const V = VIBES[name], beat = 60 / V.bpm / V.steps; let i = 0, next = ac.currentTime + 0.1, idx = 2;
+  seqTimer = setInterval(() => {
+    while (next < ac.currentTime + 0.25) {
+      if (Math.random() < 0.6) idx = Math.max(0, Math.min(V.scale.length - 1, idx + (Math.random() < 0.5 ? -1 : 1)));
+      else idx = Math.floor(Math.random() * V.scale.length);
+      const oct = (i % 8 === 7) ? 12 : 0;
+      tone(mtof(V.scale[idx] + oct), next, beat * 0.9, V.wave, 0.5);
+      if (i % (V.steps * 2) === 0) tone(mtof(V.bass), next, beat * V.steps * 1.8, V.bassWave, 0.7);
+      next += beat; i++;
+    }
+  }, 50);
+}
+function stopMusic() { clearInterval(seqTimer); seqTimer = null; }
+function beep() { audio(); if (ac.state === "suspended") ac.resume(); const t = ac.currentTime;
+  [0, 0.25, 0.5].forEach(d => tone(880, t + d, 0.18, "square", 0.6)); }
+
+// ------------------------------------------------------------------ BMO's face
+const cv = $("cv"), g = cv.getContext("2d");
+function fit() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; }
+addEventListener("resize", fit); fit();
+let blink = 0, nextBlink = 2500;
+function drawFace(t) {
+  const W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.46, u = Math.min(W, H * 1.5) / 10;
+  g.clearRect(0, 0, W, H);
+  const face = S.online === false ? "offline" : (S.mode === "alert" ? "alert" : (S.face || "idle"));
+  const ink = "#0e3d38";
+  g.fillStyle = ink; g.strokeStyle = ink; g.lineWidth = u * 0.28; g.lineCap = "round";
+  if (t > nextBlink) { blink = t; nextBlink = t + 2500 + Math.random() * 3000; }
+  const blinking = t - blink < 140;
+  let ex = u * 2.1, ey = cy - u * 0.4, er = u * 0.5, lid = blinking ? 0.12 : 1, look = 0;
+  if (face === "surprised" || face === "alert") er = u * 0.72;
+  if (face === "sleepy") lid = 0.22;
+  if (face === "thinking") { look = -u * 0.35; ey -= u * 0.2; }
+  if (face === "excited") er = u * 0.6;
+  const eye = x => {
+    if (face === "offline") { g.beginPath(); g.moveTo(x - er, ey - er); g.lineTo(x + er, ey + er); g.moveTo(x + er, ey - er); g.lineTo(x - er, ey + er); g.stroke(); return; }
+    if (face === "happy") { g.beginPath(); g.arc(x, ey + er * 0.5, er * 1.1, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); return; }
+    g.beginPath(); g.ellipse(x + look, ey, er, er * lid, 0, 0, Math.PI * 2); g.fill();
+    if (face === "excited") { g.fillStyle = "#fff"; g.beginPath(); g.arc(x + er * 0.3, ey - er * 0.3, er * 0.25, 0, 7); g.fill(); g.fillStyle = ink; }
+  };
+  eye(cx - ex); eye(cx + ex);
+  const my = cy + u * 1.7, open = talking ? (0.25 + 0.75 * Math.abs(Math.sin(t / 90))) : 0;
+  g.beginPath();
+  if (face === "offline" || face === "sleepy") { g.moveTo(cx - u * 0.6, my); g.lineTo(cx + u * 0.6, my); g.stroke(); }
+  else if (face === "surprised" || face === "alert") { g.ellipse(cx, my + u * 0.2, u * 0.45, u * (0.5 + open * 0.4), 0, 0, 7); g.fill(); }
+  else if (face === "thinking") { g.moveTo(cx - u * 0.7, my); g.quadraticCurveTo(cx, my - u * 0.3, cx + u * 0.7, my); g.stroke(); }
+  else if (face === "neutral") { g.moveTo(cx - u * 0.9, my); g.lineTo(cx + u * 0.9, my); g.stroke(); }
+  else if (face === "excited" || talking) { const r = u * (0.55 + open * 0.6); g.arc(cx, my - u * 0.3, r, 0.05 * Math.PI, 0.95 * Math.PI); g.closePath(); g.fill(); }
+  else { g.arc(cx, my - u * 0.9, u * 1.4, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke(); }   // idle / happy smile
+  if (face === "sleepy") { g.font = `${u}px system-ui`; g.fillText("z z", cx + u * 3, cy - u * 1.6 + Math.sin(t / 400) * 4); }
+  if (face === "thinking") { g.font = `bold ${u}px system-ui`; g.fillText(".".repeat(1 + Math.floor(t / 400) % 3), cx + u * 3.2, cy - u * 1.4); }
+  if (face === "alert") { g.font = `bold ${u * 1.4}px system-ui`; g.fillText("!", cx + u * 3.4, cy - u * 1.2); }
+  requestAnimationFrame(drawFace);
+}
+requestAnimationFrame(drawFace);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script></body></html>
