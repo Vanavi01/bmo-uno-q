@@ -37,6 +37,7 @@
 </style></head><body>
 <div id="wake">
   <div style="font-size:28px;font-weight:800">BMO</div>
+  <div id="wver" style="font-size:12px;opacity:.7"></div>
   <div>Your name (the MQTT topic uses it):</div>
   <input id="name" placeholder="first name" autocapitalize="none">
   <button id="start">Wake BMO</button>
@@ -55,12 +56,14 @@
 <script src="mqtt.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+const VERSION = "2026-12-06-c";
 const BROKER = "wss://test.mosquitto.org:8081";   // 8081 = TLS websockets (works from https pages)
 let NAME = "", client = null, S = {}, first = true, lastSeen = 0, offlineSpoke = false, talking = false;
 const log = t => { const d = $("log"); d.innerHTML += `<div>${t}</div>`; d.scrollTop = d.scrollHeight; };
 
 // ------------------------------------------------------------------ start / connect
 $("name").value = localStorage.getItem("bmoName") || "";
+$("wver").textContent = "version " + VERSION;
 $("start").onclick = async () => {
   NAME = $("name").value.trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
   if (!NAME) { $("name").focus(); return; }
@@ -97,7 +100,7 @@ function onState(s) {
   S = s; render(s);
 }
 function render(s) {
-  $("status").textContent = s.online === false ? "BMO is offline" : `${s.doing || ""}${s.llm_ready ? "" : " (warming up)"}`;
+  $("status").textContent = s.online === false ? "BMO is offline" : `${s.doing || ""}${s.llm_ready ? "" : " (warming up)"} · ${VERSION}`;
   $("alert").style.display = s.mode === "alert" ? "flex" : "none";
   if (s.mode === "alert") $("alerttext").textContent = s.doing || "Reminder!";
 }
@@ -185,7 +188,7 @@ function fit() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.cl
 addEventListener("resize", fit); fit();
 let blink = 0, nextBlink = 2500;
 function drawFace(t) {
-  const W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.40, u = Math.min(W / 6.4, H / 4.7);
+  const W = cv.width, H = cv.height, cx = W / 2, cy = H * (W > H ? 0.35 : 0.40), u = Math.min(W / 6.4, H / 4.7);
   g.clearRect(0, 0, W, H);
   const face = S.online === false ? "offline" : (S.mode === "alert" ? "alert" : (S.face || "idle"));
   const ink = "#0e3d38";
@@ -197,6 +200,8 @@ function drawFace(t) {
   if (face === "sleepy") lid = 0.22;
   if (face === "thinking") { look = -u * 0.35; ey -= u * 0.2; }
   if (face === "excited") er = u * 0.6;
+  ex = Math.min(Math.max(u * 2.1, W * 0.28), W / 2 - er * 1.8);   // fill the width in landscape
+  const sx = Math.max(1, ex / (u * 2.1));                           // widen the mouth the same way
   const eye = x => {
     if (face === "offline") { g.beginPath(); g.moveTo(x - er, ey - er); g.lineTo(x + er, ey + er); g.moveTo(x + er, ey - er); g.lineTo(x - er, ey + er); g.stroke(); return; }
     if (face === "happy") { g.beginPath(); g.arc(x, ey + er * 0.5, er * 1.1, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); return; }
@@ -205,6 +210,7 @@ function drawFace(t) {
   };
   eye(cx - ex); eye(cx + ex);
   const my = cy + u * 1.7, open = talking ? (0.25 + 0.75 * Math.abs(Math.sin(t / 90))) : 0;
+  g.save(); g.translate(cx, 0); g.scale(sx, 1); g.translate(-cx, 0);
   g.beginPath();
   if (face === "offline" || face === "sleepy") { g.moveTo(cx - u * 0.6, my); g.lineTo(cx + u * 0.6, my); g.stroke(); }
   else if (face === "surprised" || face === "alert") { g.ellipse(cx, my + u * 0.2, u * 0.45, u * (0.5 + open * 0.4), 0, 0, 7); g.fill(); }
@@ -212,6 +218,7 @@ function drawFace(t) {
   else if (face === "neutral") { g.moveTo(cx - u * 0.9, my); g.lineTo(cx + u * 0.9, my); g.stroke(); }
   else if (face === "excited" || talking) { const r = u * (0.55 + open * 0.6); g.arc(cx, my - u * 0.3, r, 0.05 * Math.PI, 0.95 * Math.PI); g.closePath(); g.fill(); }
   else { g.arc(cx, my - u * 0.9, u * 1.4, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke(); }   // idle / happy smile
+  g.restore();
   if (face === "sleepy") { g.font = `${u}px system-ui`; g.fillText("z z", cx + u * 3, cy - u * 1.6 + Math.sin(t / 400) * 4); }
   if (face === "thinking") { g.font = `bold ${u}px system-ui`; g.fillText(".".repeat(1 + Math.floor(t / 400) % 3), cx + u * 3.2, cy - u * 1.4); }
   if (face === "alert") { g.font = `bold ${u * 1.4}px system-ui`; g.fillText("!", cx + u * 3.4, cy - u * 1.2); }
