@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
 <title>BMO</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1b6f66">
@@ -8,22 +8,32 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <style>
- html,body{margin:0;height:100%;background:#1b6f66;color:#fff;font-family:system-ui;overflow:hidden}
- #app{display:flex;flex-direction:column;height:100%;max-width:720px;margin:auto}
- #screen{flex:1;background:#8fe3cf;margin:10px;border-radius:18px;border:6px solid #0e3d38;position:relative;min-height:200px}
- canvas{width:100%;height:100%;display:block;border-radius:12px}
- #caption{position:absolute;left:8px;right:8px;bottom:6px;color:#0e3d38;font-weight:700;text-align:center;font-size:18px;min-height:24px}
- #status{position:absolute;top:6px;left:10px;font-size:12px;color:#0e3d38}
- #alert{display:none;position:absolute;inset:0;background:#ffd166dd;color:#5a2d00;border-radius:12px;align-items:center;justify-content:center;flex-direction:column;font-size:26px;font-weight:800;text-align:center}
- #controls{padding:0 10px 10px}
+ html,body{margin:0;height:100%;background:#8fe3cf;color:#0e3d38;font-family:system-ui;overflow:hidden;-webkit-tap-highlight-color:transparent}
+ #app{position:fixed;inset:0}
+ #screen{position:absolute;inset:0;background:#8fe3cf;border:5px solid #0e3d38;box-sizing:border-box}
+ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+ #status{position:absolute;top:calc(8px + env(safe-area-inset-top));left:12px;font-size:12px;color:#0e3d38;opacity:.8}
+ #caption{position:absolute;left:14px;right:14px;top:calc(30px + env(safe-area-inset-top));color:#0e3d38;font-weight:800;text-align:center;font-size:20px;text-shadow:0 0 6px #8fe3cf,0 0 2px #8fe3cf}
+ #alert{display:none;position:absolute;inset:0;background:#ffd166e6;color:#5a2d00;align-items:center;justify-content:center;flex-direction:column;font-size:28px;font-weight:800;text-align:center;padding:20px}
+ /* controls float over the face and are see-through; tap an empty part of the screen to hide/show them */
+ #controls{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(12px + env(safe-area-inset-bottom));pointer-events:none;transition:opacity .25s}
+ #controls>*{pointer-events:auto}
+ #controls.hide{opacity:0}
+ #controls.hide>*{pointer-events:none}
  #row{display:flex;gap:6px}
- input,button{font-size:16px;padding:10px;border-radius:10px;border:0}
- input{flex:1;min-width:0}
- button{background:#fff;color:#0e3d38;font-weight:700}
- button.small{padding:6px 10px;font-size:13px;margin:6px 4px 0 0;background:#ffffff99}
- #log{height:64px;overflow:auto;font-size:12px;background:#0003;border-radius:8px;margin-top:6px;padding:4px 6px}
- #wake{position:fixed;inset:0;background:#1b6f66;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:9;font-size:20px}
- #wake input{flex:none;width:200px;text-align:center}
+ input,button{font-size:16px;padding:10px;border-radius:10px;color:#0e3d38;border:1px solid rgba(14,61,56,.35);box-sizing:border-box}
+ input{flex:1;min-width:0;background:rgba(255,255,255,.25)}
+ input::placeholder{color:rgba(14,61,56,.65)}
+ button{background:rgba(255,255,255,.3);font-weight:700}
+ #alert button{background:#fff;font-size:20px;padding:12px 28px}
+ button.small{padding:6px 10px;font-size:13px;margin:6px 4px 0 0;background:rgba(255,255,255,.2)}
+ #log{height:56px;overflow:auto;font-size:12px;background:transparent;margin-top:6px;padding:2px 4px;text-shadow:0 0 4px #8fe3cf,0 0 2px #8fe3cf}
+ @media (max-height:500px){ /* landscape: one compact row so BMO's mouth stays visible */
+  #log{display:none} #controls{display:flex;gap:6px;align-items:center}
+  #row{flex:1} button.small{margin:0;white-space:nowrap;padding:8px 10px} }
+ #wake{position:fixed;inset:0;background:#1b6f66;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:9;font-size:20px}
+ #wake input{flex:none;width:200px;text-align:center;background:#fff}
+ #wake button{background:#fff}
 </style></head><body>
 <div id="wake">
   <div style="font-size:28px;font-weight:800">BMO</div>
@@ -36,7 +46,7 @@
   <div id="screen"><canvas id="cv"></canvas><div id="status">connecting...</div><div id="caption"></div>
     <div id="alert"><div id="alerttext">Reminder!</div><button id="done" style="margin-top:14px">Done</button></div></div>
   <div id="controls">
-    <div id="row"><input id="cmd" placeholder="Tell BMO something..." enterkeypress><button id="send">Send</button><button id="mic">Mic</button></div>
+    <div id="row"><input id="cmd" placeholder="Tell BMO something..."><button id="send">Send</button><button id="mic">Mic</button></div>
     <button class="small" data-c="/status">/status</button><button class="small" data-c="/reminders">/reminders</button>
     <button class="small" id="stopmusic">Stop music</button><button class="small" id="stopspeak">Hush</button>
     <div id="log"></div>
@@ -175,7 +185,7 @@ function fit() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.cl
 addEventListener("resize", fit); fit();
 let blink = 0, nextBlink = 2500;
 function drawFace(t) {
-  const W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.46, u = Math.min(W, H * 1.5) / 10;
+  const W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.40, u = Math.min(W / 6.4, H / 4.7);
   g.clearRect(0, 0, W, H);
   const face = S.online === false ? "offline" : (S.mode === "alert" ? "alert" : (S.face || "idle"));
   const ink = "#0e3d38";
@@ -208,5 +218,6 @@ function drawFace(t) {
   requestAnimationFrame(drawFace);
 }
 requestAnimationFrame(drawFace);
+$("screen").addEventListener("click", e => { if (!e.target.closest("#alert")) $("controls").classList.toggle("hide"); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script></body></html>
