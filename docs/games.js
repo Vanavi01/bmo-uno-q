@@ -171,7 +171,7 @@ const BMOGames = (() => {
   // ------------------------------------------------------------------ TANKS (Wii Play style: walls, ricochets, powerups)
   api.tanks = (opts = {}) => {
     const twoP = !!opts.twoPlayers, rnd = opts.rng || Math.random;
-    const CELL = 50, COLS = 16, ROWS = 9, TR = 14, BR = 4, SPEED = 125, TURN = 11, MAX_BOUNCES = 3, MAX_BULLETS = 5;
+    const CELL = 50, COLS = 16, ROWS = 9, TR = 14, BR = 7, SPEED = 125, TURN = 11, MAX_BOUNCES = 3, MAX_BULLETS = 5;
     const MAPS = [
       ["################", "#..............#", "#..##......##..#", "#..#........#..#", "#......##......#", "#..#........#..#", "#..##......##..#", "#..............#", "################"],
       ["################", "#..............#", "#....#....#....#", "#..............#", "#..##......##..#", "#..............#", "#....#....#....#", "#..............#", "################"],
@@ -214,7 +214,7 @@ const BMOGames = (() => {
       if (boxHits(mx, my, BR)) return false;                        // muzzle against a wall: the shot fizzles, nothing is spent
       let type = "normal";
       if (tk.ammo > 0) { type = tk.type; if (--tk.ammo === 0) tk.type = null; }
-      const spawn = (ang, kind) => { const sp = kind === "rocket" ? 520 : 260; bullets.push({ x: mx, y: my, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, owner: tk.i, type: kind, bounces: 0, age: 0 }); };
+      const spawn = (ang, kind) => { const sp = kind === "rocket" ? 360 : 170; bullets.push({ x: mx, y: my, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, owner: tk.i, type: kind, bounces: 0, age: 0 }); };
       if (type === "grape") { spawn(tk.ang - 0.24, "normal"); spawn(tk.ang, "normal"); spawn(tk.ang + 0.24, "normal"); }
       else spawn(tk.ang, type);
       tk.cd = 0.3; api.sfx(type === "rocket" ? 300 : type === "grape" ? 420 : 360); return true;
@@ -249,7 +249,7 @@ const BMOGames = (() => {
       for (const b of bullets) {                                    // dodge incoming bullets
         if (b.owner === tk.i) continue;
         const rx = tk.x - b.x, ry = tk.y - b.y, d = Math.hypot(rx, ry);
-        if (d < 110 && (rx * b.vx + ry * b.vy) / (d * Math.hypot(b.vx, b.vy) + 1e-6) > 0.8) { A.dodge = 0.35; const sgn = rnd() < 0.5 ? 1 : -1; A.dodgeDir = [-b.vy * sgn, b.vx * sgn]; }
+        if (d < 130 && (rx * b.vx + ry * b.vy) / (d * Math.hypot(b.vx, b.vy) + 1e-6) > 0.8) { A.dodge = 0.35; const sgn = rnd() < 0.5 ? 1 : -1; A.dodgeDir = [-b.vy * sgn, b.vx * sgn]; }
       }
       A.retarget -= dt;
       if (A.retarget <= 0 || tk.blocked) {
@@ -321,7 +321,7 @@ const BMOGames = (() => {
         return true;
       });
       // bullets
-      bullets.forEach(b => { b.age += dt; stepBullet(b, dt); if (b.age > 12) b.alive = false; });
+      bullets.forEach(b => { b.age += dt; stepBullet(b, dt); if (b.age > 20) b.alive = false; });
       for (let i = 0; i < bullets.length; i++) for (let j = i + 1; j < bullets.length; j++) {     // bullets of different tanks cancel out
         const a = bullets[i], b = bullets[j];
         if (a.alive !== false && b.alive !== false && a.owner !== b.owner && Math.hypot(a.x - b.x, a.y - b.y) < BR * 2) { a.alive = b.alive = false; boom(a.x, a.y, "#444"); }
@@ -368,7 +368,7 @@ const BMOGames = (() => {
       });
       tanks.forEach((tk, i) => { if (tk.alive) drawTank(g, tk, COLORS[i]); });
       bullets.forEach(b => {
-        if (b.type === "rocket") { g.save(); g.translate(b.x, b.y); g.rotate(Math.atan2(b.vy, b.vx)); g.fillStyle = "#d62828"; g.fillRect(-7, -3, 12, 6); g.fillStyle = HI; g.fillRect(-11, -2, 4, 4); g.restore(); }
+        if (b.type === "rocket") { g.save(); g.translate(b.x, b.y); g.rotate(Math.atan2(b.vy, b.vx)); g.scale(BR / 4, BR / 4); g.fillStyle = "#d62828"; g.fillRect(-7, -3, 12, 6); g.fillStyle = HI; g.fillRect(-11, -2, 4, 4); g.restore(); }
         else { g.fillStyle = INK; g.beginPath(); g.arc(b.x, b.y, BR, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 1; g.stroke(); }
       });
       parts.forEach(p => { g.globalAlpha = Math.max(0, Math.min(1, p.life * 2)); g.fillStyle = p.color; g.fillRect(p.x - 3, p.y - 3, 6, 6); }); g.globalAlpha = 1;
