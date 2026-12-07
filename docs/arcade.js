@@ -10,10 +10,12 @@ const Arcade = (() => {
   const MENU = [
     { id: "pong1", game: "pong", label: "Pong", sub: "1 player vs BMO", make: () => G.pong({ twoPlayers: false }) },
     { id: "pong2", game: "pong", label: "Pong", sub: "2 players", make: () => G.pong({ twoPlayers: true }) },
+    { id: "tanks1", game: "tanks", label: "Tanks", sub: "1 player vs BMO", make: () => G.tanks({ twoPlayers: false }) },
+    { id: "tanks2", game: "tanks", label: "Tanks", sub: "2 players", make: () => G.tanks({ twoPlayers: true }) },
     { id: "snake", game: "snake", label: "Snake", sub: "1 player", make: () => G.snake() },
     { id: "breakout", game: "breakout", label: "Breakout", sub: "1 player", make: () => G.breakout() },
   ];
-  const ROW_Y = i => 172 + i * 58;
+  const ROW_Y = i => 146 + i * 46;
   let root, cv, g, touch, raf = 0, mode = "menu", idx = 0, game = null, cur = null, last = 0, paused = false, dpr = 1, view = { s: 1, ox: 0, oy: 0 }, shown = false, result = null, greeted = false;
 
   function build() {
@@ -48,7 +50,7 @@ const Arcade = (() => {
   }
   function tap(e) {
     const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) * dpr - view.ox) / view.s, y = ((e.clientY - r.top) * dpr - view.oy) / view.s;
-    if (mode === "menu") { for (let i = 0; i < MENU.length; i++) if (Math.abs(y - ROW_Y(i)) < 27 && Math.abs(x - W / 2) < 270) { idx = i; start(MENU[i]); return; } }
+    if (mode === "menu") { for (let i = 0; i < MENU.length; i++) if (Math.abs(y - ROW_Y(i)) < 22 && Math.abs(x - W / 2) < 270) { idx = i; start(MENU[i]); return; } }
     else if (mode === "over") start(cur);
     else if (mode === "play" && paused) paused = false;
   }
@@ -108,18 +110,18 @@ const Arcade = (() => {
   }
   function drawMenu() {
     g.fillStyle = BG; g.fillRect(0, 0, W, H);
-    label("BMO's Arcade", W / 2, 62, 54); label("games BMO made for you!", W / 2, 106, 22, "center", "rgba(14,61,56,.75)");
+    label("BMO's Arcade", W / 2, 42, 46); label("games BMO made for you!", W / 2, 80, 20, "center", "rgba(14,61,56,.75)");
     MENU.forEach((m, i) => {
       const y = ROW_Y(i), sel = i === idx;
-      g.fillStyle = sel ? HI : "rgba(255,255,255,.4)"; g.fillRect(W / 2 - 270, y - 25, 540, 50);
-      g.strokeStyle = INK; g.lineWidth = sel ? 4 : 2; g.strokeRect(W / 2 - 270, y - 25, 540, 50);
-      label((sel ? "▶ " : "") + m.label, W / 2 - 250, y, 26, "left"); label(m.sub, W / 2 + 250, y, 18, "right", "rgba(14,61,56,.8)");
+      g.fillStyle = sel ? HI : "rgba(255,255,255,.4)"; g.fillRect(W / 2 - 270, y - 20, 540, 40);
+      g.strokeStyle = INK; g.lineWidth = sel ? 4 : 2; g.strokeRect(W / 2 - 270, y - 20, 540, 40);
+      label((sel ? "▶ " : "") + m.label, W / 2 - 250, y, 22, "left"); label(m.sub, W / 2 + 250, y, 16, "right", "rgba(14,61,56,.8)");
       const b = m.game !== "pong" ? best(m.game) : 0; if (b) label(`best ${b}`, W / 2 + 130, y, 15, "right", "rgba(14,61,56,.6)");
     });
-    label("up / down choose  ·  A play  ·  B back", W / 2, H - 40, 17, "center", "rgba(14,61,56,.75)");
+    label("up / down choose  ·  A play  ·  B back", W / 2, H - 36, 16, "center", "rgba(14,61,56,.75)");
     const n = BMOInput.pads().length;
-    label(n ? `${n} controller${n > 1 ? "s" : ""} connected` : "no controller: use the on-screen buttons", W / 2, H - 16, 14, "center", "rgba(14,61,56,.6)");
-    if (root.clientHeight > root.clientWidth) label("turn your phone sideways for a bigger screen", W / 2, 136, 16, "center", "#9b2c00");
+    label(n ? `${n} controller${n > 1 ? "s" : ""} connected` : "no controller: use the on-screen buttons", W / 2, H - 14, 14, "center", "rgba(14,61,56,.6)");
+    if (root.clientHeight > root.clientWidth) label("turn your phone sideways for a bigger screen", W / 2, 104, 15, "center", "#9b2c00");
   }
   function panel(lines) {
     g.fillStyle = "rgba(143,227,207,.88)"; g.fillRect(0, 0, W, H);
@@ -134,5 +136,5 @@ const Arcade = (() => {
   }
   function drawPaused() { panel([["Paused", 44, H / 2 - 40], ["A: resume   ·   B: quit to menu", 20, H / 2 + 30]]); }
 
-  return { open, close, hooks, isOpen: () => shown, _debug: { get mode() { return mode; }, get idx() { return idx; } } };
+  return { open, close, hooks, isOpen: () => shown, _debug: { get mode() { return mode; }, get idx() { return idx; }, get game() { return game; } } };
 })();

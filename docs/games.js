@@ -168,6 +168,227 @@ const BMOGames = (() => {
     return { name: "Breakout", hint: "left / right, A launches", update, draw, result: () => done, _state: { bricks, ball, get lives() { return lives; }, get score() { return score; } } };
   };
 
+  // ------------------------------------------------------------------ TANKS (Wii Play style: walls, ricochets, powerups)
+  api.tanks = (opts = {}) => {
+    const twoP = !!opts.twoPlayers, rnd = opts.rng || Math.random;
+    const CELL = 50, COLS = 16, ROWS = 9, TR = 14, BR = 4, SPEED = 125, TURN = 11, MAX_BOUNCES = 3, MAX_BULLETS = 5;
+    const MAPS = [
+      ["################", "#..............#", "#..##......##..#", "#..#........#..#", "#......##......#", "#..#........#..#", "#..##......##..#", "#..............#", "################"],
+      ["################", "#..............#", "#....#....#....#", "#..............#", "#..##......##..#", "#..............#", "#....#....#....#", "#..............#", "################"],
+      ["################", "#......##......#", "#..............#", "#.##........##.#", "#..............#", "#.##........##.#", "#..............#", "#......##......#", "################"],
+    ];
+    const COLORS = ["#1d4e89", "#ffd166"], NAMES = ["Player 1", twoP ? "Player 2" : "BMO"];
+    let phase = "setup", bestOf = 3, need = 2, round = 0, wins = [0, 0], timer = 0, banner = "", matchOver = false, done = null, spawnT = 6, fightFlash = 0;
+    let walls = [], tanks = [], bullets = [], powers = [], parts = [];
+
+    const isWall = (x, y) => { const c = Math.floor(x / CELL), r = Math.floor(y / CELL); return c < 0 || r < 0 || c >= COLS || r >= ROWS || walls[r][c]; };
+    const boxHits = (x, y, h) => isWall(x - h, y - h) || isWall(x + h, y - h) || isWall(x - h, y + h) || isWall(x + h, y + h);
+    const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
+    const nameOf = w => (w[0] > w[1] ? NAMES[0] : NAMES[1]);
+
+    function newRound() {
+      walls = MAPS[round % MAPS.length].map(r => [...r].map(ch => ch === "#"));
+      const mk = (i, x, y, ang) => ({ i, x, y, ang, alive: true, type: null, ammo: 0, cd: 0, ai: { dir: [0, 0], retarget: 0, react: 0.6, dodge: 0, dodgeDir: [0, 0] }, blocked: false });
+      tanks = [mk(0, 75, 225, 0), mk(1, 725, 225, Math.PI)];
+      bullets = []; powers = []; parts = []; spawnT = 5 + rnd() * 4; phase = "ready"; timer = 2; banner = `Round ${round + 1}`; matchOver = false;
+    }
+    function begin(n) { bestOf = n; need = (n + 1) / 2; round = 0; wins = [0, 0]; done = null; newRound(); }
+
+    function moveTank(tk, mx, my, dt) {
+      const len = Math.hypot(mx, my); tk.blocked = false;
+      if (!len) return;
+      const dx = mx / len * SPEED * dt, dy = my / len * SPEED * dt, other = tanks[1 - tk.i];
+      const tryMove = (nx, ny) => {
+        if (boxHits(nx, ny, TR - 1)) return false;
+        if (other.alive && Math.hypot(nx - other.x, ny - other.y) < TR * 2) return false;
+        tk.x = nx; tk.y = ny; return true;
+      };
+      const a = tryMove(tk.x + dx, tk.y), b = tryMove(tk.x, tk.y + dy);
+      tk.blocked = !a && !b;
+    }
+    function turn(tk, desired, rate, dt) { const d = angDiff(tk.ang, desired), m = rate * dt; tk.ang += Math.abs(d) <= m ? d : Math.sign(d) * m; }
+
+    function fire(tk) {
+      if (!tk.alive || tk.cd > 0 || bullets.filter(b => b.owner === tk.i).length >= MAX_BULLETS) return false;
+      const mx = tk.x + Math.cos(tk.ang) * (TR + BR + 3), my = tk.y + Math.sin(tk.ang) * (TR + BR + 3);
+      if (boxHits(mx, my, BR)) return false;                        // muzzle against a wall: the shot fizzles, nothing is spent
+      let type = "normal";
+      if (tk.ammo > 0) { type = tk.type; if (--tk.ammo === 0) tk.type = null; }
+      const spawn = (ang, kind) => { const sp = kind === "rocket" ? 520 : 260; bullets.push({ x: mx, y: my, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, owner: tk.i, type: kind, bounces: 0, age: 0 }); };
+      if (type === "grape") { spawn(tk.ang - 0.24, "normal"); spawn(tk.ang, "normal"); spawn(tk.ang + 0.24, "normal"); }
+      else spawn(tk.ang, type);
+      tk.cd = 0.3; api.sfx(type === "rocket" ? 300 : type === "grape" ? 420 : 360); return true;
+    }
+    const boom = (x, y, color) => { for (let i = 0; i < 18; i++) { const a = rnd() * 6.28, v = 40 + rnd() * 160; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.5 + rnd() * 0.5, color }); } };
+
+    function stepBullet(b, dt) {
+      const dist = Math.hypot(b.vx, b.vy) * dt, n = Math.max(1, Math.ceil(dist / 3));
+      for (let k = 0; k < n && b.alive !== false; k++) {
+        const sx = b.vx * dt / n, sy = b.vy * dt / n;
+        for (const axis of ["x", "y"]) {
+          const nx = axis === "x" ? b.x + sx : b.x, ny = axis === "y" ? b.y + sy : b.y;
+          if (!boxHits(nx, ny, BR)) { b.x = nx; b.y = ny; continue; }
+          if (b.type === "rocket" || b.bounces >= MAX_BOUNCES) { b.alive = false; boom(b.x, b.y, "#444"); break; }
+          if (axis === "x") b.vx = -b.vx; else b.vy = -b.vy;
+          b.bounces++; api.sfx(540);
+        }
+        if (b.alive === false) break;
+        for (const tk of tanks) {
+          if (tk.alive && Math.hypot(b.x - tk.x, b.y - tk.y) < TR + BR) { tk.alive = false; b.alive = false; boom(tk.x, tk.y, COLORS[tk.i]); api.sfx(150); break; }
+        }
+      }
+    }
+
+    function ai(tk, foe, dt) {
+      const A = tk.ai, ex = foe.x - tk.x, ey = foe.y - tk.y, dist = Math.hypot(ex, ey), want = Math.atan2(ey, ex);
+      turn(tk, want, 7, dt);
+      let los = true; for (let d = 0; d < dist; d += 8) if (isWall(tk.x + ex / dist * d, tk.y + ey / dist * d)) { los = false; break; }
+      A.react -= dt;
+      if (los && Math.abs(angDiff(tk.ang, want)) < 0.1 && A.react <= 0 && tk.cd <= 0) { if (fire(tk)) A.react = 0.45 + rnd() * 0.5; }
+      else if (!los && A.react <= 0 && rnd() < 0.5 * dt && bullets.filter(b => b.owner === tk.i).length < 2) { if (fire(tk)) A.react = 1.0; }   // an occasional bank shot
+      for (const b of bullets) {                                    // dodge incoming bullets
+        if (b.owner === tk.i) continue;
+        const rx = tk.x - b.x, ry = tk.y - b.y, d = Math.hypot(rx, ry);
+        if (d < 110 && (rx * b.vx + ry * b.vy) / (d * Math.hypot(b.vx, b.vy) + 1e-6) > 0.8) { A.dodge = 0.35; const sgn = rnd() < 0.5 ? 1 : -1; A.dodgeDir = [-b.vy * sgn, b.vx * sgn]; }
+      }
+      A.retarget -= dt;
+      if (A.retarget <= 0 || tk.blocked) {
+        A.retarget = 0.5 + rnd() * 0.9;
+        const near = powers.filter(p => Math.hypot(p.x - tk.x, p.y - tk.y) < 260).sort((a, b) => Math.hypot(a.x - tk.x, a.y - tk.y) - Math.hypot(b.x - tk.x, b.y - tk.y))[0];
+        let dx, dy;
+        if (near) { dx = near.x - tk.x; dy = near.y - tk.y; }
+        else if (los && dist < 150) { dx = -ex; dy = -ey; }
+        else if ((los && dist > 260) || !los) { dx = ex + (rnd() - 0.5) * 300; dy = ey + (rnd() - 0.5) * 300; }
+        else { const sg = rnd() < 0.5 ? 1 : -1; dx = -ey * sg; dy = ex * sg; }
+        const l = Math.hypot(dx, dy) || 1; A.dir = [dx / l, dy / l];
+        if (tk.blocked) { const a = rnd() * 6.28; A.dir = [Math.cos(a), Math.sin(a)]; }
+      }
+      A.dodge -= dt;
+      return A.dodge > 0 ? A.dodgeDir : A.dir;
+    }
+
+    function update(dt, s) {
+      if (done) return;
+      tanks.forEach(t => { t.cd = Math.max(0, t.cd - dt); });
+      parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; }); parts = parts.filter(p => p.life > 0);
+      if (phase === "setup") {
+        if (s.hit.left || s.hit.right || s.hit.up || s.hit.down) { bestOf = bestOf === 3 ? 5 : 3; api.sfx(500); }
+        if (s.hit.a) { begin(bestOf); api.sfx(700); }
+        return;
+      }
+      if (phase === "ready") { timer -= dt; if (timer <= 0) { phase = "fight"; fightFlash = 0.8; } return; }
+      if (phase === "roundEnd") {
+        timer -= dt; bullets.forEach(b => stepBullet(b, dt)); bullets = bullets.filter(b => b.alive !== false);
+        if (timer <= 0) {
+          if (matchOver) {
+            const w = nameOf(wins);
+            done = { game: "tanks", score: wins.slice(), winner: w, mode: twoP ? "2 players" : "vs BMO", text: `${w} wins the match!`, say: `${w} wins the match! Good game!` };
+          } else { round++; newRound(); }
+        }
+        return;
+      }
+      // ---- fight
+      fightFlash = Math.max(0, fightFlash - dt);
+      const human = i => (twoP ? (i === 0 ? s.p1 : s.p2) : s);       // 1 player: either Joy-Con drives player 1
+      for (const tk of tanks) {
+        if (!tk.alive) continue;
+        let mx = 0, my = 0;
+        if (tk.i === 1 && !twoP) {
+          const v = ai(tk, tanks[0], dt); mx = v[0]; my = v[1];
+        } else {
+          const inp = human(tk.i), d = inp.down;
+          mx = (d.right ? 1 : 0) - (d.left ? 1 : 0); my = (d.down ? 1 : 0) - (d.up ? 1 : 0);
+          if ((mx || my) && !d.b) turn(tk, Math.atan2(my, mx), TURN, dt);          // hold B to keep your aim while moving
+          if (inp.hit.a) fire(tk);
+        }
+        moveTank(tk, mx, my, dt);
+      }
+      // powerups
+      spawnT -= dt;
+      if (spawnT <= 0 && powers.length < 2) {
+        spawnT = 7 + rnd() * 5;
+        for (let tries = 0; tries < 30; tries++) {
+          const c = 1 + Math.floor(rnd() * (COLS - 2)), r = 1 + Math.floor(rnd() * (ROWS - 2)), x = c * CELL + CELL / 2, y = r * CELL + CELL / 2;
+          if (walls[r][c] || tanks.some(t => Math.hypot(t.x - x, t.y - y) < 110)) continue;
+          powers.push({ x, y, type: rnd() < 0.5 ? "rocket" : "grape", ttl: 14 }); break;
+        }
+      }
+      powers.forEach(p => { p.ttl -= dt; });
+      powers = powers.filter(p => {
+        if (p.ttl <= 0) return false;
+        const tk = tanks.find(t => t.alive && Math.hypot(t.x - p.x, t.y - p.y) < TR + 12);
+        if (tk) { tk.type = p.type; tk.ammo = 3; api.sfx(900); return false; }
+        return true;
+      });
+      // bullets
+      bullets.forEach(b => { b.age += dt; stepBullet(b, dt); if (b.age > 12) b.alive = false; });
+      for (let i = 0; i < bullets.length; i++) for (let j = i + 1; j < bullets.length; j++) {     // bullets of different tanks cancel out
+        const a = bullets[i], b = bullets[j];
+        if (a.alive !== false && b.alive !== false && a.owner !== b.owner && Math.hypot(a.x - b.x, a.y - b.y) < BR * 2) { a.alive = b.alive = false; boom(a.x, a.y, "#444"); }
+      }
+      bullets = bullets.filter(b => b.alive !== false);
+      // round end: last tank standing scores; both gone = draw
+      const alive = tanks.filter(t => t.alive);
+      if (alive.length <= 1) {
+        phase = "roundEnd"; timer = 1.9;
+        if (alive.length === 0) banner = "Both tanks are out: draw!";
+        else { wins[alive[0].i]++; banner = `${NAMES[alive[0].i]} scores!`; if (wins[alive[0].i] >= need) matchOver = true; }
+      }
+    }
+
+    function drawTank(g, tk, color) {
+      g.save(); g.translate(tk.x, tk.y); g.rotate(tk.ang);
+      g.fillStyle = color; g.strokeStyle = INK; g.lineWidth = 2.5;
+      g.fillRect(-14, -11, 28, 22); g.strokeRect(-14, -11, 28, 22);
+      g.fillStyle = INK; g.fillRect(-14, -13, 28, 3); g.fillRect(-14, 10, 28, 3);          // tracks
+      g.fillStyle = tk.ammo > 0 ? (tk.type === "rocket" ? "#d62828" : "#7b2cbf") : color; g.fillRect(2, -3, 20, 6); g.strokeRect(2, -3, 20, 6);
+      g.beginPath(); g.arc(0, 0, 8, 0, 7); g.fillStyle = color; g.fill(); g.stroke(); g.restore();
+    }
+    function draw(g) {
+      g.fillStyle = BG; g.fillRect(0, 0, W, H);
+      g.fillStyle = "rgba(14,61,56,.06)"; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if ((r + c) % 2) g.fillRect(c * CELL, r * CELL, CELL, CELL);
+      if (phase === "setup") {
+        label(g, "Tanks!", W / 2, 90, 64);
+        label(g, twoP ? "Player 1 (blue) vs Player 2 (yellow)" : "You (blue) vs BMO (yellow)", W / 2, 150, 24);
+        label(g, `◀  Best of ${bestOf}  ▶`, W / 2, 232, 46);
+        label(g, "left / right to change  ·  A to start", W / 2, 290, 22);
+        label(g, "stick: drive   A: fire   hold B: keep aim while you move", W / 2, 350, 18, "center", "rgba(14,61,56,.75)");
+        label(g, "one hit kills (even your own ricochet!)  ·  grab powerups for 3 special shots", W / 2, 380, 16, "center", "rgba(14,61,56,.65)");
+        return;
+      }
+      g.fillStyle = INK; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (walls[r][c]) g.fillRect(c * CELL, r * CELL, CELL, CELL);
+      g.fillStyle = "rgba(255,255,255,.14)"; for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (walls[r][c]) g.fillRect(c * CELL + 3, r * CELL + 3, CELL - 6, 6);
+      powers.forEach(p => {
+        const pulse = 1 + Math.sin(performance.now() / 160) * 0.12, col = p.type === "rocket" ? "#d62828" : "#7b2cbf";
+        g.save(); g.translate(p.x, p.y); g.scale(pulse, pulse); g.fillStyle = "#fff"; g.strokeStyle = col; g.lineWidth = 3;
+        g.beginPath(); g.arc(0, 0, 13, 0, 7); g.fill(); g.stroke(); g.fillStyle = col;
+        if (p.type === "rocket") { g.beginPath(); g.moveTo(9, 0); g.lineTo(-5, -5); g.lineTo(-5, 5); g.closePath(); g.fill(); }
+        else { [[-4, -3], [4, -3], [0, 4]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 3.4, 0, 7); g.fill(); }); }
+        g.restore();
+      });
+      tanks.forEach((tk, i) => { if (tk.alive) drawTank(g, tk, COLORS[i]); });
+      bullets.forEach(b => {
+        if (b.type === "rocket") { g.save(); g.translate(b.x, b.y); g.rotate(Math.atan2(b.vy, b.vx)); g.fillStyle = "#d62828"; g.fillRect(-7, -3, 12, 6); g.fillStyle = HI; g.fillRect(-11, -2, 4, 4); g.restore(); }
+        else { g.fillStyle = INK; g.beginPath(); g.arc(b.x, b.y, BR, 0, 7); g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 1; g.stroke(); }
+      });
+      parts.forEach(p => { g.globalAlpha = Math.max(0, Math.min(1, p.life * 2)); g.fillStyle = p.color; g.fillRect(p.x - 3, p.y - 3, 6, 6); }); g.globalAlpha = 1;
+      // HUD, drawn on the top wall
+      const pips = (x, i, dir) => {
+        for (let k = 0; k < need; k++) { g.beginPath(); g.arc(x + dir * k * 22, 16, 8, 0, 7); g.fillStyle = k < wins[i] ? COLORS[i] : "rgba(255,255,255,.25)"; g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke(); }
+      };
+      pips(60, 0, 1); pips(W - 60, 1, -1);
+      label(g, NAMES[0], 60, 38, 11, "left", "#fff"); label(g, NAMES[1], W - 60, 38, 11, "right", "#fff");
+      label(g, `best of ${bestOf}`, W / 2, 16, 16, "center", "#fff");
+      tanks.forEach((tk, i) => { if (tk.alive && tk.ammo > 0) label(g, `${tk.type === "rocket" ? "ROCKET" : "GRAPE"} x${tk.ammo}`, i === 0 ? 160 : W - 160, 16, 14, i === 0 ? "left" : "right", tk.type === "rocket" ? "#ffb4a2" : "#d8b4fe"); });
+      if (phase === "ready") label(g, banner + " - get ready!", W / 2, H / 2 - 5, 34, "center", "#fff");
+      else if (phase === "fight" && fightFlash > 0) label(g, "FIGHT!", W / 2, H / 2, 54, "center", "#fff");
+      else if (phase === "roundEnd") { g.fillStyle = "rgba(14,61,56,.55)"; g.fillRect(0, H / 2 - 36, W, 72); label(g, banner, W / 2, H / 2, 38, "center", "#fff"); }
+    }
+    return { name: "Tanks", hint: "", update, draw, result: () => done,
+             _state: { get tanks() { return tanks; }, get bullets() { return bullets; }, get powers() { return powers; }, get phase() { return phase; }, get wins() { return wins; }, get walls() { return walls; }, get need() { return need; } },
+             _test: { begin, fire, newRound, stepBullet, setWins: (a, b) => { wins = [a, b]; } } };
+  };
+
   return api;
 })();
 if (typeof module !== "undefined") module.exports = BMOGames;
