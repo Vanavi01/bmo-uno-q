@@ -49,14 +49,17 @@
   <div id="controls">
     <div id="row"><input id="cmd" placeholder="Tell BMO something..."><button id="send">Send</button><button id="mic">Mic</button></div>
     <button class="small" data-c="/status">/status</button><button class="small" data-c="/reminders">/reminders</button>
-    <button class="small" id="padsetup">Controller</button><button class="small" id="stopmusic">Stop music</button><button class="small" id="stopspeak">Hush</button>
+    <button class="small" id="gamesbtn">Games</button><button class="small" id="padsetup">Controller</button><button class="small" id="stopmusic">Stop music</button><button class="small" id="stopspeak">Hush</button>
     <div id="log"></div>
   </div>
 </div>
 <script src="mqtt.min.js"></script>
+<script src="input.js"></script>
+<script src="games.js"></script>
+<script src="arcade.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const VERSION = "2026-12-06-e";
+const VERSION = "2026-12-06-f";
 const BROKER = "wss://test.mosquitto.org:8081";   // 8081 = TLS websockets (works from https pages)
 let NAME = "", client = null, S = {}, first = true, lastSeen = 0, offlineSpoke = false, talking = false;
 const log = t => { const d = $("log"); d.innerHTML += `<div>${t}</div>`; d.scrollTop = d.scrollHeight; };
@@ -226,6 +229,11 @@ function drawFace(t) {
   requestAnimationFrame(drawFace);
 }
 requestAnimationFrame(drawFace);
+// ------------------------------------------------------------------ BMO's arcade (games run on the phone; only start/finish go to MQTT)
+$("gamesbtn").onclick = () => Arcade.open();
+Arcade.hooks.say = text => speak(text);
+Arcade.hooks.sfx = f => { try { audio(); if (ac.state === "suspended") ac.resume(); tone(f, ac.currentTime, 0.08, "square", 0.5); } catch (e) {} };
+Arcade.hooks.event = obj => { if (client && client.connected) client.publish(`ME193/q/${NAME}/event`, JSON.stringify(obj)); log("game: " + obj.type + " " + (obj.game || "")); };
 $("screen").addEventListener("click", e => { if (!e.target.closest("#alert")) $("controls").classList.toggle("hide"); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script></body></html>

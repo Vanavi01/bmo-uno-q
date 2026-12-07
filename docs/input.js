@@ -27,7 +27,7 @@ const BMOInput = (() => {
   }
   const snapshot = p => ({ buttons: [...p.buttons].map(b => !!(b.pressed || b.value > 0.6)), axes: [...p.axes] });
   const snapshots = list => Object.fromEntries(list.map(({ key, pad }) => [key, snapshot(pad)]));
-  const nice = key => { const m = /\((L|R)\)/.exec(key || ""); return m ? "Joy-Con " + m[1] : (key || "?").replace(/\(.*?\)/g, "").trim().slice(0, 22); };
+  const nice = key => { const k = key || "?", m = /\((L|R)\)/.exec(k) || /(Left|Right)\s+Joy-Con/i.exec(k); return m ? "Joy-Con " + m[1][0].toUpperCase() : k.replace(/\(.*?\)/g, "").trim().slice(0, 22); };
 
   // What is the user pressing, compared with each pad's resting snapshot? (null = nothing)
   function detectChange(rests, curs) {
