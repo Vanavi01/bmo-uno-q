@@ -356,12 +356,17 @@ def warm_up():
         llm.ask("status", LLM_PORT)
         set_state(llm_ready=True)
         print(f"LLM parser warm after {time.time() - t0:.0f}s")
+    except Exception as e:
+        print("LLM parser not reachable yet (is llama-server running on port", LLM_PORT, "?):", e)
+        return
+    try:
         cfg = _persona()                      # warm slot 1 too, so the first in-character line is fast
         t1 = time.time()
-        llm.persona_ask("hi", "happy", cfg["system"], cfg.get("examples", []), LLM_PORT)
+        # long timeout: a cold persona prompt can take 2+ min at ~5 tok/s, and giving up aborts the cache fill
+        llm.persona_ask("hi", "happy", cfg["system"], cfg.get("examples", []), LLM_PORT, timeout=420)
         print(f"LLM persona warm after {time.time() - t1:.0f}s")
     except Exception as e:
-        print("LLM not reachable yet:", e)
+        print("LLM persona warm-up failed (parser is fine; persona lines may be slow or use fallbacks):", e)
 
 
 def start():

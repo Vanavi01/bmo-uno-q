@@ -1,4 +1,4 @@
-"""PC-side tester: sends one command to BMO, then prints replies, state and events.
+r"""PC-side tester: sends one command to BMO, then prints replies, state and events.
 
   pip install paho-mqtt
   python tools\mqtt_test.py victor "/status"                       # listens 10 s
