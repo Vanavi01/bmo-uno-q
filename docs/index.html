@@ -56,7 +56,7 @@
 <script src="mqtt.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const VERSION = "2026-12-06-d";
+const VERSION = "2026-12-06-e";
 const BROKER = "wss://test.mosquitto.org:8081";   // 8081 = TLS websockets (works from https pages)
 let NAME = "", client = null, S = {}, first = true, lastSeen = 0, offlineSpoke = false, talking = false;
 const log = t => { const d = $("log"); d.innerHTML += `<div>${t}</div>`; d.scrollTop = d.scrollHeight; };
