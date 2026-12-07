@@ -49,14 +49,14 @@
   <div id="controls">
     <div id="row"><input id="cmd" placeholder="Tell BMO something..."><button id="send">Send</button><button id="mic">Mic</button></div>
     <button class="small" data-c="/status">/status</button><button class="small" data-c="/reminders">/reminders</button>
-    <button class="small" id="stopmusic">Stop music</button><button class="small" id="stopspeak">Hush</button>
+    <button class="small" id="padsetup">Controller</button><button class="small" id="stopmusic">Stop music</button><button class="small" id="stopspeak">Hush</button>
     <div id="log"></div>
   </div>
 </div>
 <script src="mqtt.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const VERSION = "2026-12-06-c";
+const VERSION = "2026-12-06-d";
 const BROKER = "wss://test.mosquitto.org:8081";   // 8081 = TLS websockets (works from https pages)
 let NAME = "", client = null, S = {}, first = true, lastSeen = 0, offlineSpoke = false, talking = false;
 const log = t => { const d = $("log"); d.innerHTML += `<div>${t}</div>`; d.scrollTop = d.scrollHeight; };
@@ -115,6 +115,7 @@ $("send").onclick = () => { send($("cmd").value.trim()); $("cmd").value = ""; };
 $("cmd").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
 document.querySelectorAll("[data-c]").forEach(b => b.onclick = () => send(b.dataset.c));
 $("done").onclick = () => send("done");
+$("padsetup").onclick = () => { location.href = "calibrate.html"; };
 $("stopmusic").onclick = stopMusic; $("stopspeak").onclick = () => speechSynthesis.cancel();
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 $("mic").onclick = () => {

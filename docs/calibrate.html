@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BMO controller setup</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1b6f66">
+<style>
+ body{margin:0;background:#8fe3cf;color:#0e3d38;font-family:system-ui;padding:12px 14px calc(20px + env(safe-area-inset-bottom));max-width:680px;margin:auto}
+ h2{margin:6px 0}h3{margin:16px 0 6px}
+ .card{background:rgba(255,255,255,.35);border:1px solid rgba(14,61,56,.3);border-radius:12px;padding:10px;margin:8px 0}
+ button{font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid rgba(14,61,56,.4);background:#fff;color:#0e3d38;font-weight:700;margin:4px 4px 4px 0}
+ button.sec{background:rgba(255,255,255,.4)}
+ button:disabled{opacity:.4}
+ #grid{display:flex;flex-wrap:wrap;gap:5px}
+ .cell{width:38px;height:38px;border-radius:8px;background:rgba(14,61,56,.15);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+ .cell.seen{background:#2a9d8f;color:#fff}.cell.on{background:#ffd166;color:#5a2d00}
+ .axis{font-size:13px;margin:2px 0;font-family:ui-monospace,monospace}
+ #prompt{font-size:26px;font-weight:800;text-align:center;padding:14px 4px}
+ #sub{text-align:center;min-height:20px}
+ #warn{color:#9b2c00;font-weight:700;text-align:center;min-height:20px}
+ .act{display:flex;justify-content:space-between;align-items:center;padding:4px 6px;border-radius:8px;margin:2px 0}
+ .act.on{background:#ffd166}.act small{opacity:.75}
+ textarea{width:100%;box-sizing:border-box;height:110px;font-family:ui-monospace,monospace;font-size:12px;border-radius:8px;border:1px solid rgba(14,61,56,.4);background:rgba(255,255,255,.5)}
+ a{color:#0e3d38}
+</style></head><body>
+<div><a href="index.html">&larr; back to BMO</a></div>
+<h2>Controller setup</h2>
+<div class="card" id="status">Connect your Joy-Con (Bluetooth), then press any button on it.</div>
+
+<h3>1. Which inputs work?</h3>
+<div class="card">
+ Press <b>every</b> button, click the stick, push the stick and the d-pad in every direction. Inputs that respond turn green.
+ <div id="grid"></div><div id="axes"></div>
+ <div id="sum">&nbsp;</div>
+ <button class="sec" id="resetseen">Clear</button>
+</div>
+
+<h3>2. Map the controls</h3>
+<div class="card">
+ <div id="prompt">Press "Start mapping"</div><div id="sub"></div><div id="warn"></div>
+ <div style="text-align:center">
+  <button id="start">Start mapping</button><button class="sec" id="skip" disabled>Skip this one</button><button class="sec" id="back" disabled>Redo previous</button>
+ </div>
+</div>
+
+<h3>3. Test it</h3>
+<div class="card"><div id="acts"></div>
+ <button class="sec" id="reset">Forget saved mapping</button>
+</div>
+
+<h3>Report (paste this to Claude if something is off)</h3>
+<textarea id="report" readonly></textarea>
+<button class="sec" id="copy">Copy report</button>
+
+<script src="input.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const A = BMOInput.ACTIONS;
+let seenB = new Set(), axMin = [], axMax = [], rest = null, step = -1, phase = "idle", holdSince = 0, cand = null, mapping = {}, lastPadId = null;
+
+function savedMap() { const s = BMOInput.load(); const p = BMOInput.pad(); return (s && p && s.id === p.id) ? s.map : (s ? s.map : {}); }
+mapping = savedMap() || {};
+
+// ---------------------------------------------------------------- UI building
+function buildGrid(n) {
+  $("grid").innerHTML = "";
+  for (let i = 0; i < n; i++) { const d = document.createElement("div"); d.className = "cell"; d.id = "c" + i; d.textContent = i; $("grid").append(d); }
+}
+function buildActs() {
+  $("acts").innerHTML = "";
+  A.forEach(a => { const d = document.createElement("div"); d.className = "act"; d.id = "a_" + a;
+    d.innerHTML = `<b>${BMOInput.LABEL[a]}</b><small id="d_${a}"></small>`; $("acts").append(d); });
+}
+buildActs();
+function refreshActs() { A.forEach(a => { $("d_" + a).textContent = BMOInput.describe(mapping[a]); }); }
+refreshActs();
+
+// ---------------------------------------------------------------- mapping wizard
+function startMapping() {
+  const p = BMOInput.pad(); if (!p) { $("prompt").textContent = "Connect the controller first"; return; }
+  rest = null; mapping = {}; step = -1; phase = "settle"; holdSince = performance.now(); $("start").disabled = true;
+  $("skip").disabled = $("back").disabled = false;
+  $("prompt").textContent = "Let go of everything..."; $("sub").textContent = "reading the resting position"; $("warn").textContent = "";
+}
+function nextStep() {
+  step++;
+  if (step >= A.length) return finish();
+  phase = "wait-neutral"; cand = null; $("warn").textContent = "";
+  $("prompt").textContent = "Press and hold: " + BMOInput.LABEL[A[step]];
+  $("sub").textContent = `(${step + 1} of ${A.length}) use the control you want for this`;
+}
+function finish() {
+  phase = "idle"; step = -1; $("start").disabled = false; $("skip").disabled = $("back").disabled = true;
+  const p = BMOInput.pad(); if (p) BMOInput.save(p.id, mapping);
+  $("prompt").textContent = "Saved! Try the controls below."; $("sub").textContent = ""; $("warn").textContent = ""; refreshActs();
+}
+$("start").onclick = startMapping;
+$("skip").onclick = () => { if (step >= 0) { mapping[A[step]] = null; refreshActs(); nextStep(); } };
+$("back").onclick = () => { if (step > 0) { step -= 2; nextStep(); } };
+$("reset").onclick = () => { BMOInput.clear(); mapping = {}; refreshActs(); $("prompt").textContent = 'Press "Start mapping"'; };
+$("resetseen").onclick = () => { seenB = new Set(); axMin = []; axMax = []; document.querySelectorAll(".cell").forEach(c => c.classList.remove("seen")); };
+
+function wizardTick(snap, now) {
+  if (phase === "settle") {
+    if (now - holdSince > 1200) { rest = snap; nextStep(); }
+    return;
+  }
+  if (phase === "wait-neutral") {                       // everything must be back at rest before listening
+    if (!BMOInput.detectChange(rest, snap)) phase = "listen";
+    return;
+  }
+  if (phase === "listen") {
+    const c = BMOInput.detectChange(rest, snap);
+    if (!c) { cand = null; return; }
+    if (!cand || !BMOInput.same(cand, c)) { cand = c; holdSince = now; return; }
+    if (now - holdSince < 150) return;                 // must stay on it a moment (avoids stick wobble)
+    const dup = A.find(a => mapping[a] && BMOInput.same(mapping[a], c));
+    if (dup) { $("warn").textContent = `That is already used for ${BMOInput.LABEL[dup]}. Press a different one.`; phase = "wait-neutral"; return; }
+    mapping[A[step]] = c; refreshActs();
+    $("sub").textContent = `Got it: ${BMOInput.describe(c)}. Let go...`;
+    phase = "release";
+  }
+  if (phase === "release") { if (!BMOInput.detectChange(rest, snap)) nextStep(); }
+}
+
+// ---------------------------------------------------------------- discovery + live test
+function tick() {
+  const now = performance.now();           // one clock for everything (rAF timestamps can differ)
+  const p = BMOInput.pad();
+  if (!p) { $("status").textContent = "Connect your Joy-Con (Bluetooth), then press any button on it."; }
+  else {
+    if (p.id !== lastPadId) { lastPadId = p.id; buildGrid(p.buttons.length); seenB = new Set(); axMin = []; axMax = []; mapping = (BMOInput.load() || {}).map || {}; refreshActs(); }
+    $("status").innerHTML = `<b>${p.id}</b><br>layout: "${p.mapping || "non-standard"}" &middot; ${p.buttons.length} buttons &middot; ${p.axes.length} axes` +
+      (BMOInput.needsCalibration() ? "<br><b>Not calibrated yet.</b>" : "<br>Calibrated.");
+    const snap = BMOInput.snapshot(p);
+    snap.buttons.forEach((on, i) => { const c = $("c" + i); if (!c) return; c.classList.toggle("on", on); if (on) { seenB.add(i); c.classList.add("seen"); } });
+    p.axes.forEach((v, i) => { axMin[i] = Math.min(axMin[i] ?? v, v); axMax[i] = Math.max(axMax[i] ?? v, v); });
+    $("axes").innerHTML = p.axes.map((v, i) => `<div class="axis">axis ${i}: now ${v.toFixed(2)} &nbsp; seen ${axMin[i].toFixed(2)} .. ${axMax[i].toFixed(2)}${axMax[i] - axMin[i] > 0.5 ? " &#10003;" : ""}</div>`).join("");
+    const movedAxes = p.axes.filter((_, i) => axMax[i] - axMin[i] > 0.5).length;
+    $("sum").innerHTML = `<b>${seenB.size}</b> of ${p.buttons.length} buttons and <b>${movedAxes}</b> of ${p.axes.length} axes have responded so far.`;
+    if (phase !== "idle") wizardTick(snap, now);
+    // live test panel
+    const m = Object.keys(mapping).length ? mapping : (BMOInput.load() || {}).map || {};
+    A.forEach(a => $("a_" + a).classList.toggle("on", BMOInput.isActive(m[a], snap)));
+    // report
+    $("report").value = JSON.stringify({ pad: p.id, layout: p.mapping, buttons: p.buttons.length, axes: p.axes.length,
+      buttonsSeen: [...seenB].sort((a, b) => a - b), axesMoved: p.axes.map((_, i) => axMax[i] - axMin[i] > 0.5 ? i : null).filter(x => x !== null),
+      mapping: Object.fromEntries(A.map(a => [a, BMOInput.describe(mapping[a])])) }, null, 1);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+addEventListener("gamepadconnected", () => { $("status").textContent = "Controller found. Press a button to wake it up."; });
+$("copy").onclick = () => { $("report").select(); document.execCommand("copy"); };
+</script></body></html>
