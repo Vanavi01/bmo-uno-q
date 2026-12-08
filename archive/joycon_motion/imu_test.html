@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BMO Joy-Con motion test</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1b6f66">
+<style>
+ body{margin:0;background:#8fe3cf;color:#0e3d38;font-family:system-ui;padding:12px 14px calc(20px + env(safe-area-inset-bottom));max-width:680px;margin:auto}
+ h2{margin:6px 0}h3{margin:16px 0 6px}
+ .card{background:rgba(255,255,255,.35);border:1px solid rgba(14,61,56,.3);border-radius:12px;padding:10px;margin:8px 0}
+ button{font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid rgba(14,61,56,.4);background:#fff;color:#0e3d38;font-weight:700;margin:4px 4px 4px 0}
+ button.sec{background:rgba(255,255,255,.4)} button:disabled{opacity:.4}
+ .ok{color:#0a6b2c;font-weight:800}.bad{color:#9b2c00;font-weight:800}
+ .row{font-family:ui-monospace,monospace;font-size:13px;margin:2px 0}
+ .bar{height:10px;background:rgba(14,61,56,.15);border-radius:5px;position:relative;margin:2px 0 6px}
+ .bar i{position:absolute;top:0;bottom:0;background:#2a9d8f;border-radius:5px}
+ #draw{display:none;margin-top:8px;border-radius:12px;padding:26px 8px;text-align:center;font-size:34px;font-weight:900}
+ textarea{width:100%;box-sizing:border-box;height:150px;font-family:ui-monospace,monospace;font-size:12px;border-radius:8px;border:1px solid rgba(14,61,56,.4);background:rgba(255,255,255,.5)}
+ a{color:#0e3d38}
+</style></head><body>
+<div><a href="index.html">&larr; back to BMO</a></div>
+<h2>Joy-Con motion test</h2>
+<div class="card">Can this phone read a Joy-Con's <b>gyro and accelerometer</b>? Pair the Joy-Con in Android's Bluetooth settings first,
+ then tap Connect and pick it from the list. <b>While this page is using a Joy-Con, its normal gamepad buttons stop working</b>
+ (it is in a different mode). Tap "Restore normal mode" when you are done, or reconnect the Joy-Con.</div>
+
+<h3>Checks</h3>
+<div class="card" id="checks"></div>
+
+<h3>Connect</h3>
+<div class="card">
+ <button id="connect">Connect a Joy-Con</button><button class="sec" id="restore">Restore normal mode</button>
+ <div id="devs" style="margin-top:8px"></div>
+</div>
+
+<h3>Reaction test (what a quick-draw game would do)</h3>
+<div class="card">
+ Hold the Joy-Con like a pistol. Tap start, wait for <b>DRAW!</b>, then flick it forward as fast as you can.
+ Moving before the cue is "too early".<br>
+ <button id="rt">Start reaction test</button>
+ <div id="draw">DRAW!</div><div id="rtlog" class="row"></div>
+</div>
+
+<h3>Report (paste this to Claude)</h3>
+<textarea id="report" readonly></textarea><button class="sec" id="copy">Copy report</button>
+
+<script src="joycon.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const ctrls = [], notes = [], flick = [];
+let rt = null, rtResults = [], errors = [];
+const log = m => { notes.push(`${(performance.now() / 1000).toFixed(1)}s ${m}`); if (notes.length > 40) notes.shift(); };
+
+function checks() {
+  const yes = (c, t) => `<div>${c ? '<span class="ok">YES</span>' : '<span class="bad">NO</span>'} &nbsp;${t}</div>`;
+  $("checks").innerHTML = yes("hid" in navigator, "WebHID available in this browser") + yes(window.isSecureContext, "secure page (https or localhost: required for WebHID)") +
+    `<div class="row">${navigator.userAgent.replace(/\s+/g, " ").slice(0, 150)}</div>`;
+}
+checks();
+
+$("connect").onclick = async () => {
+  try {
+    if (!JoyConHID.supported()) { log("navigator.hid is missing"); return; }
+    const picked = await JoyConHID.pick();
+    log(`picker returned ${picked.length} device(s): ${picked.map(d => d.productName + " " + d.productId.toString(16)).join(", ") || "none"}`);
+    for (const d of picked) {
+      if (ctrls.find(c => c.device === d)) continue;
+      const c = new JoyConHID.Controller(d); c.flick = JoyConHID.Flick(); c.last = null; c.peak = 0; c.err = null; c.firstAt = null;
+      c.onReport = r => { c.last = r; if (c.firstAt === null) { c.firstAt = performance.now(); log(`${c.name}: first motion report received`); }
+        const f = c.flick.feed(r); if (f) { flick.push(`${c.name} flick ${f.peak.toFixed(1)} g @ ${(f.at / 1000).toFixed(2)}s`); if (flick.length > 8) flick.shift(); onFlick(c, f); } };
+      ctrls.push(c);
+      try { await c.start(); log(`${c.name}: started (opened=${d.opened})`); }
+      catch (e) { c.err = e.name + ": " + e.message; errors.push(c.name + " " + c.err); log(`${c.name}: START FAILED ${c.err}`); }
+    }
+  } catch (e) { errors.push(e.name + ": " + e.message); log("connect error " + e.name + ": " + e.message); }
+};
+$("restore").onclick = async () => { for (const c of ctrls) { await c.stop(); log(`${c.name}: normal mode restored`); } ctrls.length = 0; $("devs").innerHTML = ""; };
+addEventListener("pagehide", () => { ctrls.forEach(c => c.stop()); });
+
+// ---------------------------------------------------------------- reaction test
+$("rt").onclick = () => {
+  if (!ctrls.some(c => c.firstAt !== null)) { $("rtlog").textContent = "Connect a Joy-Con first (and wait for motion reports)."; return; }
+  rt = { state: "wait", cue: 0, timer: setTimeout(() => { rt.state = "go"; rt.cue = performance.now(); $("draw").textContent = "DRAW!"; $("draw").style.cssText = "display:block;background:#ffd166"; }, 2000 + Math.random() * 3000) };
+  $("draw").style.cssText = "display:block;background:rgba(255,255,255,.4)"; $("draw").textContent = "wait for it..."; $("rt").disabled = true;
+};
+function onFlick(c, f) {
+  if (!rt) return;
+  if (rt.state === "wait") { clearTimeout(rt.timer); rtResults.unshift(`${c.name}: TOO EARLY!`); finish("TOO EARLY!", "#ff9f9f"); }
+  else if (rt.state === "go") { const ms = Math.round(f.at - rt.cue); rtResults.unshift(`${c.name}: ${ms} ms (peak ${f.peak.toFixed(1)} g)`); finish(`${ms} ms`, "#b7f0c0"); }
+}
+function finish(text, bg) { rt = null; $("draw").textContent = text; $("draw").style.background = bg; $("rt").disabled = false; $("rtlog").innerHTML = rtResults.slice(0, 6).join("<br>"); }
+
+// ---------------------------------------------------------------- live display
+const bar = (v, max) => { const p = Math.max(-1, Math.min(1, v / max)); return `<div class="bar"><i style="left:${p < 0 ? 50 + p * 50 : 50}%;width:${Math.abs(p) * 50}%"></i></div>`; };
+function render() {
+  $("devs").innerHTML = ctrls.map(c => {
+    if (c.err) return `<div class="card"><b>${c.name}</b><div class="bad">${c.err}</div></div>`;
+    const r = c.last; if (!r) return `<div class="card"><b>${c.name}</b> opened. Waiting for motion reports... <span class="row">(${c.reports} so far)</span></div>`;
+    const s = r.samples[2], mag = Math.hypot(s.ax, s.ay, s.az);
+    return `<div class="card"><b>${c.name}</b> &nbsp; <span class="row">${c.rate.toFixed(0)} reports/s &middot; battery ${r.battery}/8 &middot; buttons: ${Object.keys(r.buttons).join(" ") || "-"}</span>
+      <div class="row">accel g &nbsp; x ${s.ax.toFixed(2)} y ${s.ay.toFixed(2)} z ${s.az.toFixed(2)} &nbsp; |a| ${mag.toFixed(2)}</div>${bar(s.ax, 4)}${bar(s.ay, 4)}${bar(s.az, 4)}
+      <div class="row">gyro dps &nbsp; x ${s.gx.toFixed(0)} y ${s.gy.toFixed(0)} z ${s.gz.toFixed(0)}</div>${bar(s.gx, 1500)}${bar(s.gy, 1500)}${bar(s.gz, 1500)}
+      <div class="row">biggest jolt lately: ${c.flick.peak.toFixed(2)} g</div></div>`;
+  }).join("");
+  $("report").value = JSON.stringify({
+    webhid: "hid" in navigator, secure: window.isSecureContext, ua: navigator.userAgent.slice(0, 120),
+    devices: ctrls.map(c => ({ name: c.name, productId: c.device.productId, opened: c.device.opened, reports: c.reports, ratePerSec: +c.rate.toFixed(1),
+      firstReport: c.firstAt !== null, error: c.err, sampleAccel: c.last ? c.last.samples[2] : null })),
+    flicks: flick, reaction: rtResults.slice(0, 6), errors, log: notes.slice(-12) }, null, 1);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+$("copy").onclick = () => { $("report").select(); document.execCommand("copy"); };
+</script></body></html>

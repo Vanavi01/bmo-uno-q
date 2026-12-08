@@ -11,8 +11,12 @@ Topics (NAME = first name, lowercase):
   ME193/q/NAME/event  out/in: reflex events (reminder_due, picked_up, game_over...)
   NAME                out: replies ("I am done", status/quote text)
 
-Needs llama-server running (see ~/llm) and llm_common.py + quotes.json next to this file.
-Run over SSH:  BMO_NAME=victor ./venv/bin/python main.py
+Reflex (no LLM): the webcam watches for people (camera_feed.py). When someone arrives BMO greets them, publishes the
+event `person_arrived`, and a live "decision view" of the camera is served at the link printed on start-up.
+
+Needs llama-server running (see ~/llm) and llm_common.py + quotes.json next to this file; camera_feed.py + q/models for the camera.
+Run over SSH:  BMO_NAME=victor ./venv/bin/python main.py        (BMO_PERSON=0 to run without the camera)
+Only one program can use the camera: do not run camera_feed.py by itself at the same time.
 """
 import json
 import os
@@ -24,6 +28,12 @@ import time
 import paho.mqtt.client as mqtt
 
 import llm_common as llm
+
+try:  # optional: needs opencv (<5) and the model files in q/models, see camera_feed.py
+    import camera_feed
+except Exception as _e:
+    camera_feed = None
+    print("camera / person detection unavailable:", _e)
 
 try:  # only exists inside App Lab on the Q
     from arduino.app_utils import App, Bridge
@@ -53,6 +63,7 @@ state = {
     "last_event": None,
     "llm_ready": False,
     "pending": 0,          # scheduled reminders/actions
+    "person": False,       # the camera sees someone in front of BMO (images never leave the Q; only this flag does)
 }
 _lock = threading.RLock()
 _llm_lock = threading.Lock()   # one LLM request at a time
@@ -233,10 +244,33 @@ def rest_label():
     return f"waiting on {n} scheduled thing(s)" if n else "idle"
 
 
+_MOOD_WORD = {"idle": "calm", "thinking": "thoughtful"}
+
+
 def status_text():
+    """A sentence BMO can say out loud (the old one read like a debug print)."""
     s = state
-    return (f"BMO is {s['doing']}. Feeling {s['face']}. "
-            f"{s['pending']} thing(s) scheduled.")
+    doing = s["doing"] or "idle"
+    if doing == "idle" or doing.startswith("waiting on"):
+        now = "I'm just hanging out"
+    elif doing.startswith("thinking about"):
+        now = "I'm thinking"
+    else:
+        now = f"I'm {doing}"                     # "playing chill music", "feeling happy", ...
+    mood = _MOOD_WORD.get(s["face"], s["face"])
+    n = s["pending"]
+    sched = f"I have {n} thing{'s' if n != 1 else ''} scheduled" if n else "nothing is scheduled"
+    return f"{now}, feeling {mood}, and {sched}." + (" I can see someone!" if s["person"] else "")
+
+
+def reminders_text():
+    with _lock:
+        items = [i for i in _schedule if i["kind"] == "reminder"]
+    parts = [f"{i['text']} in {max(0, round((i['due'] - time.time()) / 60))} min" for i in items]
+    if not parts:
+        return "You don't have any reminders.", "no reminders"
+    spoken = f"You have {len(parts)} reminder{'s' if len(parts) != 1 else ''}: " + ", and ".join(parts) + "."
+    return spoken, "; ".join(parts)
 
 
 def execute_action(a, immediate=False):
@@ -257,6 +291,8 @@ def execute_action(a, immediate=False):
         with _lock:
             state["music"], state["music_seq"] = a["vibe"], state["music_seq"] + 1
         set_state(doing=f"playing {a['vibe']} music")
+        say({"next": "Okay, next song!", "default": "Okay! Here's some music!"}.get(
+            a["vibe"], f"Okay! Here's some {a['vibe']} music!"))
     elif skill == "quote":
         pool = _quotes(a.get("tag", "any"))
         line = random.choice(pool) if pool else "I don't have a quote for that yet."
@@ -272,6 +308,63 @@ def execute_action(a, immediate=False):
         print("unknown skill:", a)
 
 
+# ---------------------------------------------------------------- reflexes (camera, no LLM: they never wait for it)
+_feed = None
+
+
+def _calm_down():
+    if state["face"] == "happy" and not _llm_lock.locked() and state["mode"] == "face":
+        set_state(face="idle")
+
+
+def greet(line=None):
+    """Someone walked up to BMO. An instant canned line (the feed picks it, so the live view shows the same words)."""
+    if state["mode"] == "alert":                 # a reminder alert is more important than saying hi
+        return
+    line = line or random.choice(camera_feed.GREETINGS)
+    set_state(person=True, face="happy", last_event="person_arrived")
+    say(line)
+    event("person_arrived")
+    t = threading.Timer(8, _calm_down)
+    t.daemon = True
+    t.start()
+
+
+def lost_person():
+    set_state(person=False)
+    event("person_left")
+
+
+def _serve_feed(feed, port):
+    try:
+        camera_feed.serve(feed, "0.0.0.0", port, camera_feed.access_key())      # prints the link (with its access key)
+    except Exception as e:
+        print("live camera view not started:", e)
+
+
+def start_person():
+    """Camera + person detection + the live decision view. Optional: BMO works fine if this cannot start.
+    Env: BMO_PERSON=0 off | BMO_FEED=0 no web view | BMO_FEED_PORT | BMO_PERSON_CONF | BMO_PERSON_COOLDOWN | BMO_PERSON_INTERVAL | BMO_PERSON_ABSENT"""
+    global _feed
+    if camera_feed is None or os.environ.get("BMO_PERSON", "1") != "1":
+        return None
+    env = os.environ.get
+    try:
+        size = (640, 480)
+        _feed = camera_feed.Feed(
+            camera_feed.CamSource(camera_feed.find_camera(), size), size,
+            conf=float(env("BMO_PERSON_CONF", "0.5")), cooldown=float(env("BMO_PERSON_COOLDOWN", "300")),
+            interval=float(env("BMO_PERSON_INTERVAL", "1.5")), absent_after=float(env("BMO_PERSON_ABSENT", "25")),
+            busy=_llm_lock.locked, on_arrive=greet, on_leave=lost_person).start()   # looks pause while the LLM is thinking
+    except Exception as e:                                                        # missing model/camera must never break BMO
+        print("person detection disabled:", e)
+        _feed = None
+        return None
+    if env("BMO_FEED", "1") == "1":
+        threading.Thread(target=_serve_feed, args=(_feed, int(env("BMO_FEED_PORT", "8090"))), daemon=True).start()
+    return _feed
+
+
 # ---------------------------------------------------------------- commands
 _MATRIX_RE = re.compile(r"(?:type|write|show|display)\s+\"?(.+?)\"?\s+on\s+(?:the\s+)?(?:led|matrix)", re.I)
 
@@ -280,17 +373,18 @@ def handle_command(text):
     t = text.strip()
     low = t.lower()
     if low in ("/status", "status"):
-        reply(status_text())
+        txt = status_text()
+        say(txt)
+        reply(txt)
         return
     if low in ("done", "dismiss", "ok done"):
         dismiss_alert()
         reply("I am done")
         return
     if low == "/reminders":
-        with _lock:
-            items = [i for i in _schedule if i["kind"] == "reminder"]
-        reply("; ".join(f"{i['text']} in {max(0, round((i['due'] - time.time()) / 60))} min"
-                        for i in items) or "no reminders")
+        spoken, written = reminders_text()
+        say(spoken)
+        reply(written)
         return
     m = _MATRIX_RE.search(t)           # spec demo: not an LLM skill yet (see README to-do)
     if m:
@@ -381,6 +475,7 @@ def start():
     client.loop_start()
     threading.Thread(target=scheduler_loop, daemon=True).start()
     threading.Thread(target=warm_up, daemon=True).start()
+    start_person()
 
 
 _last_refresh = 0.0

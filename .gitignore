@@ -13,3 +13,8 @@ venv/
 
 # Private working notes (local IP, username); publish a README instead
 BMO_CHECKLIST.md
+
+# Camera pictures (they can show you or your room): keep local
+camera_test.jpg
+bmo_snapshot*.jpg
+snapshot*.jpg

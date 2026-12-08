@@ -1,7 +1,52 @@
 {
-  "_note": "VERIFY these and add your own. Tags must match: finn, jake, bmo, ice_king ('any' picks from all). The LLM only picks a tag; it never writes quote text.",
-  "finn": ["Algebraic!", "Every bruise is like a hickey from the universe, and everyone wants to get with the universe.", "I'm a buff baby who can dance like a man!"],
-  "jake": ["Sucking at something is the first step to becoming sorta good at something.", "A stranger is just a friend you haven’t taken candy from yet", "As long as I know the shape of my soul, I'll be all right.", "Being crazy is hard. You’re getting all hung up, all hung up on imaginary problems. You gotta focus on what’s real, man."],
-  "bmo": ["Who wants to play video games?", "I am incapable of emotion, but you are making me chafed!", "When bad things happen, I know you want to believe they are a joke, but sometimes life is scary and dark. That is why we must find the light."],
-  "ice_king": []
+  "_note": "VERIFY these and add your own. Tags must match: finn, jake, bmo, ice_king ('any' picks from all). The LLM only picks a tag; it never writes quote text. Lines marked (m) in _verify were added from memory 2026-12-08 and may be paraphrased: check them against the show or delete them.",
+  "_verify": "Your original 10 lines are the first entries under finn/jake/bmo. Everything after them was added from memory (m).",
+  "finn": [
+    "Algebraic!",
+    "Every bruise is like a hickey from the universe, and everyone wants to get with the universe.",
+    "I'm a buff baby who can dance like a man!",
+    "Mathematical!",
+    "What time is it? Adventure Time!",
+    "Let's go on an adventure!",
+    "Whoa, that was so math!",
+    "Dude, I can't believe we just did that!",
+    "I'm going to fight evil, and I'm going to win!",
+    "Heroes don't give up, they just take a snack break."
+  ],
+  "jake": [
+    "Sucking at something is the first step to becoming sorta good at something.",
+    "A stranger is just a friend you haven’t taken candy from yet",
+    "As long as I know the shape of my soul, I'll be all right.",
+    "Being crazy is hard. You’re getting all hung up, all hung up on imaginary problems. You gotta focus on what’s real, man.",
+    "Dude!",
+    "Oh my glob!",
+    "Whoa, bro, that's wild.",
+    "Wanna get some sandwiches?",
+    "I'm a dog, and I can stretch to any size. It's very convenient.",
+    "Relax, man. We'll figure it out."
+  ],
+  "bmo": [
+    "Who wants to play video games?",
+    "I am incapable of emotion, but you are making me chafed!",
+    "When bad things happen, I know you want to believe they are a joke, but sometimes life is scary and dark. That is why we must find the light.",
+    "BMO chop!",
+    "I'm a real living boy!",
+    "BMO is going to win this game.",
+    "Do you want to play a game with BMO?",
+    "BMO is very, very brave.",
+    "Let's play house. BMO is the one who is always right.",
+    "BMO loves you. BMO also loves video games."
+  ],
+  "ice_king": [
+    "I'm the Ice King! I do what I want!",
+    "I just want to be loved!",
+    "Gunter, you are my best friend.",
+    "Hey, hey, hey! Who wants to be my princess?",
+    "I'll marry a princess if it's the last thing I do!",
+    "Nobody ever gives me a chance.",
+    "Behold, my icy magic!",
+    "Wenk wenk! That's penguin for I love you.",
+    "I have a crown, and a beard, and a lot of feelings.",
+    "Brrr! It's chilly being the king of ice."
+  ]
 }

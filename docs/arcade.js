@@ -7,15 +7,19 @@
 const Arcade = (() => {
   const G = BMOGames, W = G.W, H = G.H, INK = G.INK, BG = G.BG, HI = G.HI;
   const hooks = { say() {}, event() {}, sfx() {}, closed() {} };
+  // players: which tab it lives on. sub: the short description shown on the row. mode: what the MQTT events report.
   const MENU = [
-    { id: "pong1", game: "pong", label: "Pong", sub: "1 player vs BMO", make: () => G.pong({ twoPlayers: false }) },
-    { id: "pong2", game: "pong", label: "Pong", sub: "2 players", make: () => G.pong({ twoPlayers: true }) },
-    { id: "tanks1", game: "tanks", label: "Tanks", sub: "1 player vs BMO", make: () => G.tanks({ twoPlayers: false }) },
-    { id: "tanks2", game: "tanks", label: "Tanks", sub: "2 players", make: () => G.tanks({ twoPlayers: true }) },
-    { id: "snake", game: "snake", label: "Snake", sub: "1 player", make: () => G.snake() },
-    { id: "breakout", game: "breakout", label: "Breakout", sub: "1 player", make: () => G.breakout() },
+    { id: "pong1", players: 1, game: "pong", label: "Pong", sub: "vs BMO", mode: "1 player vs BMO", make: () => G.pong({ twoPlayers: false }) },
+    { id: "tanks1", players: 1, game: "tanks", label: "Tanks", sub: "vs BMO, best of 3 or 5", mode: "1 player vs BMO", make: () => G.tanks({ twoPlayers: false }) },
+    { id: "snake", players: 1, game: "snake", label: "Snake", sub: "eat apples", mode: "1 player", make: () => G.snake() },
+    { id: "breakout", players: 1, game: "breakout", label: "Breakout", sub: "smash the bricks", mode: "1 player", make: () => G.breakout() },
+    { id: "pong2", players: 2, game: "pong", label: "Pong", sub: "first to 5", mode: "2 players", make: () => G.pong({ twoPlayers: true }) },
+    { id: "tanks2", players: 2, game: "tanks", label: "Tanks", sub: "best of 3 or 5", mode: "2 players", make: () => G.tanks({ twoPlayers: true }) },
   ];
-  const ROW_Y = i => 146 + i * 46;
+  const ROW_Y = i => 176 + i * 46, TAB = { y: 118, h: 34, w: 210, gap: 10 };
+  const list = () => MENU.filter(m => m.players === tab);
+  const tabX = t => (t === 1 ? W / 2 - TAB.w - TAB.gap / 2 : W / 2 + TAB.gap / 2);
+  let tab = 1;
   let root, cv, g, touch, raf = 0, mode = "menu", idx = 0, game = null, cur = null, last = 0, paused = false, dpr = 1, view = { s: 1, ox: 0, oy: 0 }, shown = false, result = null, greeted = false;
 
   function build() {
@@ -50,7 +54,11 @@ const Arcade = (() => {
   }
   function tap(e) {
     const r = cv.getBoundingClientRect(), x = ((e.clientX - r.left) * dpr - view.ox) / view.s, y = ((e.clientY - r.top) * dpr - view.oy) / view.s;
-    if (mode === "menu") { for (let i = 0; i < MENU.length; i++) if (Math.abs(y - ROW_Y(i)) < 22 && Math.abs(x - W / 2) < 270) { idx = i; start(MENU[i]); return; } }
+    if (mode === "menu") {
+      for (const t of [1, 2]) if (Math.abs(y - TAB.y) < TAB.h / 2 + 4 && x > tabX(t) && x < tabX(t) + TAB.w) { tab = t; idx = 0; return; }
+      const items = list();
+      for (let i = 0; i < items.length; i++) if (Math.abs(y - ROW_Y(i)) < 22 && Math.abs(x - W / 2) < 270) { idx = i; start(items[i]); return; }
+    }
     else if (mode === "over") start(cur);
     else if (mode === "play" && paused) paused = false;
   }
@@ -62,19 +70,19 @@ const Arcade = (() => {
     G.sfx = hooks.sfx; last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
   }
   function close() {
-    if (game && mode === "play") hooks.event({ type: "game_quit", game: cur.game, mode: cur.sub });
+    if (game && mode === "play") hooks.event({ type: "game_quit", game: cur.game, mode: cur.mode });
     shown = false; cancelAnimationFrame(raf); root.style.display = "none"; game = null;
     ["up", "down", "left", "right", "a", "b", "pause"].forEach(a => { BMOInput.virtual[a] = false; });
     hooks.closed();
   }
   function start(item) {
     cur = item; game = item.make(); mode = "play"; paused = false; result = null;
-    hooks.event({ type: "game_start", game: item.game, mode: item.sub });
+    hooks.event({ type: "game_start", game: item.game, mode: item.mode });
   }
-  function toMenu() { if (mode === "play") hooks.event({ type: "game_quit", game: cur.game, mode: cur.sub }); mode = "menu"; game = null; paused = false; }
+  function toMenu() { if (mode === "play") hooks.event({ type: "game_quit", game: cur.game, mode: cur.mode }); mode = "menu"; game = null; paused = false; }
   function finish(r) {
     mode = "over"; result = r;
-    hooks.event({ type: "game_over", game: r.game, mode: cur.sub, score: r.score, winner: r.winner });
+    hooks.event({ type: "game_over", game: r.game, mode: cur.mode, score: r.score, winner: r.winner });
     if (r.say) hooks.say(r.say);
   }
 
@@ -85,9 +93,11 @@ const Arcade = (() => {
     const s = BMOInput.update();
     touch.style.display = BMOInput.pads().length === 0 ? "block" : "none";     // on-screen buttons only without a controller
     if (mode === "menu") {
-      if (s.hit.up) idx = (idx + MENU.length - 1) % MENU.length;
-      if (s.hit.down) idx = (idx + 1) % MENU.length;
-      if (s.hit.a) start(MENU[idx]);
+      const items = list();
+      if (s.hit.left || s.hit.right) { tab = tab === 1 ? 2 : 1; idx = 0; hooks.sfx(500); }
+      else if (s.hit.up) idx = (idx + items.length - 1) % items.length;
+      else if (s.hit.down) idx = (idx + 1) % items.length;
+      if (s.hit.a) start(items[Math.min(idx, items.length - 1)]);
       else if (s.hit.b || s.hit.pause) close();
     } else if (mode === "play") {
       if (paused) { if (s.hit.a) paused = false; else if (s.hit.b || s.hit.pause) toMenu(); }
@@ -111,17 +121,23 @@ const Arcade = (() => {
   function drawMenu() {
     g.fillStyle = BG; g.fillRect(0, 0, W, H);
     label("BMO's Arcade", W / 2, 42, 46); label("games BMO made for you!", W / 2, 80, 20, "center", "rgba(14,61,56,.75)");
-    MENU.forEach((m, i) => {
+    [1, 2].forEach(t => {                                           // the two tabs
+      const x = tabX(t), on = t === tab, count = MENU.filter(m => m.players === t).length;
+      g.fillStyle = on ? HI : "rgba(255,255,255,.35)"; g.fillRect(x, TAB.y - TAB.h / 2, TAB.w, TAB.h);
+      g.strokeStyle = INK; g.lineWidth = on ? 4 : 2; g.strokeRect(x, TAB.y - TAB.h / 2, TAB.w, TAB.h);
+      label(`${t} PLAYER${t > 1 ? "S" : ""}  (${count})`, x + TAB.w / 2, TAB.y, 18, "center", on ? INK : "rgba(14,61,56,.7)");
+    });
+    list().forEach((m, i) => {
       const y = ROW_Y(i), sel = i === idx;
       g.fillStyle = sel ? HI : "rgba(255,255,255,.4)"; g.fillRect(W / 2 - 270, y - 20, 540, 40);
       g.strokeStyle = INK; g.lineWidth = sel ? 4 : 2; g.strokeRect(W / 2 - 270, y - 20, 540, 40);
       label((sel ? "▶ " : "") + m.label, W / 2 - 250, y, 22, "left"); label(m.sub, W / 2 + 250, y, 16, "right", "rgba(14,61,56,.8)");
-      const b = m.game !== "pong" ? best(m.game) : 0; if (b) label(`best ${b}`, W / 2 + 130, y, 15, "right", "rgba(14,61,56,.6)");
+      const b = (m.game === "snake" || m.game === "breakout") ? best(m.game) : 0; if (b) label(`best ${b}`, W / 2 + 60, y, 15, "right", "rgba(14,61,56,.6)");
     });
-    label("up / down choose  ·  A play  ·  B back", W / 2, H - 36, 16, "center", "rgba(14,61,56,.75)");
+    label("left / right: switch tab  ·  up / down: choose  ·  A: play  ·  B: back", W / 2, H - 36, 15, "center", "rgba(14,61,56,.75)");
     const n = BMOInput.pads().length;
     label(n ? `${n} controller${n > 1 ? "s" : ""} connected` : "no controller: use the on-screen buttons", W / 2, H - 14, 14, "center", "rgba(14,61,56,.6)");
-    if (root.clientHeight > root.clientWidth) label("turn your phone sideways for a bigger screen", W / 2, 104, 15, "center", "#9b2c00");
+    if (root.clientHeight > root.clientWidth) label("turn your phone sideways for a bigger screen", W / 2, H - 62, 15, "center", "#9b2c00");
   }
   function panel(lines) {
     g.fillStyle = "rgba(143,227,207,.88)"; g.fillRect(0, 0, W, H);

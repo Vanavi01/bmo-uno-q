@@ -59,7 +59,7 @@
 <script src="arcade.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const VERSION = "2026-12-06-h";
+const VERSION = "2026-12-08-b";
 const BROKER = "wss://test.mosquitto.org:8081";   // 8081 = TLS websockets (works from https pages)
 let NAME = "", client = null, S = {}, first = true, lastSeen = 0, offlineSpoke = false, talking = false;
 const log = t => { const d = $("log"); d.innerHTML += `<div>${t}</div>`; d.scrollTop = d.scrollHeight; };
@@ -79,7 +79,7 @@ $("start").onclick = async () => {
 };
 function connect() {
   client = mqtt.connect(BROKER, { reconnectPeriod: 2000, clientId: "bmo-phone-" + Math.random().toString(16).slice(2, 8) });
-  client.on("connect", () => { $("status").textContent = "connected, waiting for BMO...";
+  client.on("connect", () => { first = true; $("status").textContent = "connected, waiting for BMO...";   // first = true: the retained state after a (re)connect is old news, don't speak it
     client.subscribe([`ME193/q/${NAME}/state`, `ME193/q/${NAME}/event`, NAME]); });
   client.on("reconnect", () => $("status").textContent = "reconnecting...");
   client.on("offline", () => $("status").textContent = "broker offline");
@@ -96,9 +96,10 @@ const send = t => { if (t && client) { client.publish(`ME193/q/${NAME}/cmd`, t);
 function onState(s) {
   lastSeen = Date.now();
   if (first) { S = s; first = false; render(s); return; }     // don't replay stale retained speech/music
-  if (s.say_seq > (S.say_seq || 0) && s.say) { speak(s.say); $("caption").textContent = s.say; }
-  if (s.music_seq > (S.music_seq || 0) && s.music) playVibe(s.music);
-  if (s.online === false && S.online !== false && !offlineSpoke) { offlineSpoke = true; speak("Battery low! Shut downnn"); }
+  // "!==" not ">": the Q's counters restart at 0 whenever BMO restarts, and ">" kept the phone silent until they caught up.
+  if (s.say_seq !== S.say_seq && s.say) { log("say #" + s.say_seq + ": " + s.say); speak(s.say, /^Reminder:/.test(s.say)); }   // a reminder alert interrupts; other lines queue
+  if (s.music_seq !== S.music_seq && s.music) playVibe(s.music);
+  if (s.online === false && S.online !== false && !offlineSpoke) { offlineSpoke = true; speak("Battery low! Shut downnn", true); }
   if (s.online) offlineSpoke = false;
   S = s; render(s);
 }
@@ -131,15 +132,31 @@ $("mic").onclick = () => {
 };
 
 // ------------------------------------------------------------------ speech (uses voice lab settings)
-function speak(text) {
-  speechSynthesis.cancel();
+// Lines are spoken one after another (a new line no longer cuts off the one being spoken).
+// urgent = reminder alert / offline: clear the queue and speak at once.
+let spQueue = [], spCur = 0, spBusy = false, spTimer = null;
+function speak(text, urgent) {
+  if (urgent) { spQueue = []; spCur++; spBusy = false; clearTimeout(spTimer); speechSynthesis.cancel(); }
+  spQueue.push(text);
+  if (spQueue.length > 3) spQueue.shift();                 // never fall far behind
+  if (!spBusy) speakNext();
+}
+function speakNext() {
+  clearTimeout(spTimer);
+  const text = spQueue.shift();
+  if (text === undefined) { spBusy = false; talking = false; return; }
+  spBusy = true;
+  const id = ++spCur;
+  const done = () => { if (id === spCur) { clearTimeout(spTimer); speakNext(); } };   // ignore events from a cancelled line
+  $("caption").textContent = text;
   const cfg = JSON.parse(localStorage.getItem("bmoVoice") || "{}");
   const u = new SpeechSynthesisUtterance(text);
   const v = speechSynthesis.getVoices().find(v => v.name === cfg.name);
   if (v) u.voice = v;
   u.lang = cfg.langmode === "en-US" || !v ? "en-US" : v.lang;
   u.pitch = cfg.pitch ?? 1.6; u.rate = cfg.rate ?? 0.95;
-  u.onstart = () => talking = true; u.onend = u.onerror = () => talking = false;
+  u.onstart = () => talking = true; u.onend = u.onerror = done;
+  spTimer = setTimeout(() => { if (id === spCur) { speechSynthesis.cancel(); done(); } }, 3000 + text.length * 120);  // Chrome sometimes never fires onend
   speechSynthesis.speak(u);
 }
 
