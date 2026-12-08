@@ -59,7 +59,7 @@
 <script src="arcade.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const VERSION = "2026-12-08-b";
+const VERSION = "2026-12-08-c";
 const BROKER = "wss://test.mosquitto.org:8081";   // 8081 = TLS websockets (works from https pages)
 let NAME = "", client = null, S = {}, first = true, lastSeen = 0, offlineSpoke = false, talking = false;
 const log = t => { const d = $("log"); d.innerHTML += `<div>${t}</div>`; d.scrollTop = d.scrollHeight; };
@@ -213,6 +213,8 @@ function drawFace(t) {
   g.clearRect(0, 0, W, H);
   const face = S.online === false ? "offline" : (S.mode === "alert" ? "alert" : (S.face || "idle"));
   const ink = "#0e3d38";
+  g.save();
+  if (face === "dizzy") g.translate(Math.sin(t / 35) * u * 0.18, Math.cos(t / 47) * u * 0.07);   // the whole face wobbles when BMO is shaken
   g.fillStyle = ink; g.strokeStyle = ink; g.lineWidth = u * 0.28; g.lineCap = "round";
   if (t > nextBlink) { blink = t; nextBlink = t + 2500 + Math.random() * 3000; }
   const blinking = t - blink < 140;
@@ -224,7 +226,7 @@ function drawFace(t) {
   ex = Math.min(Math.max(u * 2.1, W * 0.28), W / 2 - er * 1.8);   // fill the width in landscape
   const sx = Math.max(1, ex / (u * 2.1));                           // widen the mouth the same way
   const eye = x => {
-    if (face === "offline") { g.beginPath(); g.moveTo(x - er, ey - er); g.lineTo(x + er, ey + er); g.moveTo(x + er, ey - er); g.lineTo(x - er, ey + er); g.stroke(); return; }
+    if (face === "offline" || face === "dizzy") { g.beginPath(); g.moveTo(x - er, ey - er); g.lineTo(x + er, ey + er); g.moveTo(x + er, ey - er); g.lineTo(x - er, ey + er); g.stroke(); return; }
     if (face === "happy") { g.beginPath(); g.arc(x, ey + er * 0.5, er * 1.1, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); return; }
     g.beginPath(); g.ellipse(x + look, ey, er, er * lid, 0, 0, Math.PI * 2); g.fill();
     if (face === "excited") { g.fillStyle = "#fff"; g.beginPath(); g.arc(x + er * 0.3, ey - er * 0.3, er * 0.25, 0, 7); g.fill(); g.fillStyle = ink; }
@@ -233,7 +235,8 @@ function drawFace(t) {
   const my = cy + u * 1.7, open = talking ? (0.25 + 0.75 * Math.abs(Math.sin(t / 90))) : 0;
   g.save(); g.translate(cx, 0); g.scale(sx, 1); g.translate(-cx, 0);
   g.beginPath();
-  if (face === "offline" || face === "sleepy") { g.moveTo(cx - u * 0.6, my); g.lineTo(cx + u * 0.6, my); g.stroke(); }
+  if (face === "dizzy") { g.moveTo(cx - u * 1.1, my); for (let i = 1; i <= 24; i++) g.lineTo(cx - u * 1.1 + i * u * 0.0917, my + Math.sin(i * 0.9 + t / 90) * u * 0.18); g.stroke(); }   // wobbly mouth
+  else if (face === "offline" || face === "sleepy") { g.moveTo(cx - u * 0.6, my); g.lineTo(cx + u * 0.6, my); g.stroke(); }
   else if (face === "surprised" || face === "alert") { g.ellipse(cx, my + u * 0.2, u * 0.45, u * (0.5 + open * 0.4), 0, 0, 7); g.fill(); }
   else if (face === "thinking") { g.moveTo(cx - u * 0.7, my); g.quadraticCurveTo(cx, my - u * 0.3, cx + u * 0.7, my); g.stroke(); }
   else if (face === "neutral") { g.moveTo(cx - u * 0.9, my); g.lineTo(cx + u * 0.9, my); g.stroke(); }
@@ -243,6 +246,8 @@ function drawFace(t) {
   if (face === "sleepy") { g.font = `${u}px system-ui`; g.fillText("z z", cx + u * 3, cy - u * 1.6 + Math.sin(t / 400) * 4); }
   if (face === "thinking") { g.font = `bold ${u}px system-ui`; g.fillText(".".repeat(1 + Math.floor(t / 400) % 3), cx + u * 3.2, cy - u * 1.4); }
   if (face === "alert") { g.font = `bold ${u * 1.4}px system-ui`; g.fillText("!", cx + u * 3.4, cy - u * 1.2); }
+  if (face === "dizzy") { g.font = `bold ${u * 0.9}px system-ui`; g.fillText("*", cx + u * 3.2 + Math.sin(t / 150) * u * 0.3, cy - u * 1.3); g.fillText("*", cx - u * 3.5 - Math.sin(t / 130) * u * 0.3, cy - u * 1.1); }
+  g.restore();
   requestAnimationFrame(drawFace);
 }
 requestAnimationFrame(drawFace);

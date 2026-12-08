@@ -335,6 +335,38 @@ def lost_person():
     event("person_left")
 
 
+# ---------------------------------------------------------------- reflexes (IMU: picked up / shaken)
+SHAKE_LINE = "Please don't shake me, my batteries will fall out!"
+LIFT_LINE = "Whoa, where are you taking me?"
+_motion_say_at = {}            # when each kind last spoke, so a long shake does not repeat the sentence
+_motion_timer = None
+MOTION_QUIET = {"shaken": 10, "picked_up": 8}   # seconds before the same line may be spoken again
+
+
+def on_motion(kind, force=False):
+    """kind = 'shaken' (dizzy, X eyes) or 'picked_up' (surprised). From the IMU detector, a phone event, or /shake /lift."""
+    global _motion_timer
+    if kind not in MOTION_QUIET or state["mode"] == "alert":
+        return
+    if kind == "picked_up" and state["face"] == "dizzy" and not force:     # still dizzy: lifting does not override it
+        return
+    now = time.time()
+    face = "dizzy" if kind == "shaken" else "surprised"
+    set_state(face=face, last_event=kind)
+    if force or now - _motion_say_at.get(kind, 0) > MOTION_QUIET[kind]:
+        _motion_say_at[kind] = now
+        say(SHAKE_LINE if kind == "shaken" else LIFT_LINE)
+        event(kind)
+    if _motion_timer:
+        _motion_timer.cancel()                               # shaking again keeps BMO dizzy a bit longer
+    def recover():
+        if state["face"] == face and not _llm_lock.locked() and state["mode"] == "face":
+            set_state(face="idle")
+    _motion_timer = threading.Timer(6 if kind == "shaken" else 5, recover)
+    _motion_timer.daemon = True
+    _motion_timer.start()
+
+
 def _serve_feed(feed, port):
     try:
         camera_feed.serve(feed, "0.0.0.0", port, camera_feed.access_key())      # prints the link (with its access key)
@@ -379,6 +411,10 @@ def handle_command(text):
         return
     if low in ("done", "dismiss", "ok done"):
         dismiss_alert()
+        reply("I am done")
+        return
+    if low in ("/shake", "/lift"):                 # test the IMU reactions without the IMU
+        on_motion("shaken" if low == "/shake" else "picked_up", force=True)
         reply("I am done")
         return
     if low == "/reminders":
@@ -442,6 +478,12 @@ def on_message(c, userdata, msg):
         threading.Thread(target=handle_command, args=(payload,), daemon=True).start()
     elif msg.topic == T_EVENT:
         print("event:", payload)
+        try:                                           # {"type":"motion","kind":"shaken"|"picked_up"} from any sensor source
+            e = json.loads(payload)
+            if e.get("type") == "motion":
+                threading.Thread(target=on_motion, args=(e.get("kind"),), daemon=True).start()
+        except Exception:
+            pass
 
 
 def warm_up():
